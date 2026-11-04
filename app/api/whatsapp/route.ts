@@ -15,7 +15,7 @@ import {
   JEV_MIN_CONFIDENCE,
   classifyMessage,
 } from "@/lib/jev";
-import { ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
+import { type RetryNote, ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
 import { checkReply, fillPlaceholders } from "@/lib/replycheck";
 
 type Step = { label: string; detail: string; tone?: "flag" };
@@ -33,6 +33,9 @@ type WebhookPayload = {
 };
 
 const money = (n: number) => `$${n.toFixed(7)}`;
+
+// Claude writes the reply at most this many times (one try, one rewrite).
+const MAX_TRIES = 2;
 
 export async function POST(request: Request) {
   const steps: Step[] = [];
@@ -116,50 +119,77 @@ export async function POST(request: Request) {
     if (decision.flagged || !decision.facts || !decision.allowed) {
       handoverReason = decision.reason ?? "Flagged for a person";
     } else {
+      // Claude gets two tries. If a check fails the first time, it is shown what was
+      // wrong and rewrites once. A second failure goes to a person.
+      let retry: RetryNote | undefined;
+      let totalCost = 0;
+      let attempt = 1;
       try {
-        const written = await writeReply(body, decision.facts);
-        steps.push({
-          label: "Claude wrote a reply",
-          detail:
-            `${Math.round(written.ms)} ms, cost ${money(written.costUsd)}, ` +
-            `${written.inputTokens} input and ${written.outputTokens} output tokens, ` +
-            `model ${written.model}. Draft with placeholders: "${written.text.replace(/\n/g, " / ")}"`,
-        });
+        for (attempt = 1; attempt <= MAX_TRIES; attempt++) {
+          const tag = attempt > 1 ? " (second try)" : "";
+          const written = await writeReply(body, decision.facts, retry);
+          totalCost += written.costUsd;
+          steps.push({
+            label: `Claude wrote a reply${tag}`,
+            detail:
+              `${Math.round(written.ms)} ms, cost ${money(written.costUsd)}, ` +
+              `${written.inputTokens} input and ${written.outputTokens} output tokens, ` +
+              `model ${written.model}. Draft with placeholders: "${written.text.replace(/\n/g, " / ")}"`,
+          });
 
-        // Code types the prices, days and times into Claude's draft.
-        const filled = fillPlaceholders(written.text, decision.facts.placeholders, language);
-        // The four checks run on exactly what the customer would read.
-        const results = [filled.check, ...checkReply(filled.text, decision.allowed)];
-        if (filled.check.passed) {
-          steps.push({
-            label: "Code filled in the facts",
-            detail: `Final reply: "${filled.text.replace(/\n/g, " / ")}"`,
-          });
-        }
-        for (const r of results) {
-          steps.push({
-            label: `Reply check ${r.passed ? "passed" : "FAILED"}: ${r.name}`,
-            detail: r.detail,
-            tone: r.passed ? undefined : "flag",
-          });
-        }
-        const failed = results.filter((r) => !r.passed);
-        if (failed.length === 0) {
-          reply = filled.text;
-        } else {
-          handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
+          // Code types the prices, days and times into Claude's draft.
+          const filled = fillPlaceholders(written.text, decision.facts.placeholders, language);
+          // The checks run on exactly what the customer would read.
+          const results = [filled.check, ...checkReply(filled.text, decision.allowed)];
+          if (filled.check.passed) {
+            steps.push({
+              label: `Code filled in the facts${tag}`,
+              detail: `Final reply: "${filled.text.replace(/\n/g, " / ")}"`,
+            });
+          }
+          for (const r of results) {
+            steps.push({
+              label: `Reply check ${r.passed ? "passed" : "FAILED"}${tag}: ${r.name}`,
+              detail: r.detail,
+              tone: r.passed ? undefined : "flag",
+            });
+          }
+
+          const failed = results.filter((r) => !r.passed);
+          if (failed.length === 0) {
+            reply = filled.text;
+            break;
+          }
+          const problems = failed.map((f) => `${f.name}: ${f.detail}`);
+          if (attempt < MAX_TRIES) {
+            steps.push({
+              label: "Reply rejected, asking Claude to try once more",
+              detail: problems.join(" | "),
+              tone: "flag",
+            });
+            retry = { draft: written.text, problems };
+          } else {
+            handoverReason = `Reply check failed twice: ${failed.map((f) => f.name).join("; ")}`;
+          }
         }
       } catch (error) {
         const e = error instanceof ReplyError ? error : null;
         const usage = usageOf(error);
+        if (usage) totalCost += usage.costUsd;
         steps.push({
-          label: "Claude reply failed",
+          label: `Claude reply failed${attempt > 1 ? " (second try)" : ""}`,
           detail:
             `${e ? e.message : "Unknown error"} (after ${Math.round(e?.ms ?? 0)} ms, no retry)` +
             (usage ? `, cost ${money(usage.costUsd)}` : ""),
           tone: "flag",
         });
         handoverReason = "Claude could not write a reply";
+      }
+      if (attempt > 1) {
+        steps.push({
+          label: "Claude calls in total",
+          detail: `${Math.min(attempt, MAX_TRIES)} tries, total cost ${money(totalCost)}`,
+        });
       }
     }
   } catch (error) {

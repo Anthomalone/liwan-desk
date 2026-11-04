@@ -59,27 +59,44 @@ export class ReplyError extends Error {
   }
 }
 
+/** A rejected draft and what the checker found wrong with it. */
+export type RetryNote = { draft: string; problems: string[] };
+
 export async function writeReply(
   customerMessage: string,
   facts: Facts,
+  retry?: RetryNote,
 ): Promise<WrittenReply> {
   const started = performance.now();
   try {
     const client = new Anthropic({ maxRetries: 0, timeout: REPLY_TIMEOUT_MS });
+    const messages: Anthropic.MessageParam[] = [
+      {
+        role: "user",
+        content:
+          `Facts:\n${JSON.stringify(factsForClaude(facts), null, 2)}\n\n` +
+          `<customer_message>\n${customerMessage}\n</customer_message>`,
+      },
+    ];
+    if (retry) {
+      messages.push(
+        { role: "assistant", content: retry.draft },
+        {
+          role: "user",
+          content:
+            `Our checker rejected that draft:\n${retry.problems.map((p) => `- ${p}`).join("\n")}\n\n` +
+            "Write a new reply to the same customer message that fixes this. " +
+            "Follow all the same rules, use the placeholders, and give only the reply text.",
+        },
+      );
+    }
     const response = await client.messages.create(
       {
         model: REPLY_MODEL,
         max_tokens: 1500,
         output_config: { effort: "low" },
         system: SYSTEM,
-        messages: [
-          {
-            role: "user",
-            content:
-              `Facts:\n${JSON.stringify(factsForClaude(facts), null, 2)}\n\n` +
-              `<customer_message>\n${customerMessage}\n</customer_message>`,
-          },
-        ],
+        messages,
       },
       { signal: AbortSignal.timeout(REPLY_TIMEOUT_MS) },
     );
