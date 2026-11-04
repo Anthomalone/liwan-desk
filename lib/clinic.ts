@@ -89,20 +89,64 @@ export type Check = {
   tone?: "flag";
 };
 
-/** The only facts Claude is allowed to use when it writes the reply. */
+/**
+ * A fact that the code, not Claude, types into the reply.
+ * Claude writes the token in square brackets, for example [PRICE_1].
+ */
+export type Placeholder = {
+  token: string;
+  /** What it becomes in an English reply. */
+  en: string;
+  /** What it becomes in an Arabic reply. */
+  ar: string;
+  /** Plain words for Claude about what it is. */
+  meaning: string;
+};
+
+/** The only facts Claude may use when it writes the reply. */
 export type Facts = {
   intent: "price question" | "booking" | "opening hours";
-  prices?: { treatment: string; price: string }[];
+  /** Treatment names, in the same order as the PRICE placeholders. */
+  treatments?: string[];
   booking?: {
-    requestedTime: string;
+    requestedDay: string;
     clinicOpenThen: boolean;
     requestedTimeIsFree: boolean;
-    /** Free times to offer. If the requested time is free, it is the only one. */
-    freeTimes: string[];
-    hoursThatDay: string;
   };
-  openingHours?: string;
+  /** Prices, days, times and hours are only ever typed by the code, through these. */
+  placeholders: Placeholder[];
 };
+
+const ARABIC_DAYS: Record<Day, string> = {
+  Saturday: "السبت",
+  Sunday: "الأحد",
+  Monday: "الاثنين",
+  Tuesday: "الثلاثاء",
+  Wednesday: "الأربعاء",
+  Thursday: "الخميس",
+  Friday: "الجمعة",
+};
+
+export const HOURS_TEXT_AR =
+  `من السبت إلى الخميس من ${clock(hm(9))} إلى ${clock(hm(21))}، ` +
+  `ويوم الجمعة من ${clock(hm(16))} إلى ${clock(hm(21))}`;
+
+function slotPlaceholders(n: number, slot: Slot): Placeholder[] {
+  return [
+    {
+      token: `SLOT_${n}_DAY`,
+      en: slot.day,
+      ar: ARABIC_DAYS[slot.day],
+      meaning: `the day of free time ${n} (${slot.day})`,
+    },
+    {
+      token: `SLOT_${n}_TIME`,
+      en: clock(slot.time),
+      ar: clock(slot.time),
+      meaning: `the time of free time ${n} (${clock(slot.time)})`,
+    },
+  ];
+}
 
 /** What the reply checker lets through. Never sent to Claude. */
 export type Allowed = {
@@ -229,7 +273,17 @@ export function decide(
     return {
       checks,
       flagged: false,
-      facts: { intent: "opening hours", openingHours: HOURS_TEXT },
+      facts: {
+        intent: "opening hours",
+        placeholders: [
+          {
+            token: "HOURS",
+            en: HOURS_TEXT,
+            ar: HOURS_TEXT_AR,
+            meaning: "the clinic's opening hours, all days",
+          },
+        ],
+      },
       allowed: {
         prices: [],
         slots: [],
@@ -260,7 +314,16 @@ export function decide(
     return {
       checks,
       flagged: false,
-      facts: { intent: "price question", prices },
+      facts: {
+        intent: "price question",
+        treatments: found.map((i) => i.name),
+        placeholders: found.map((item, i) => ({
+          token: `PRICE_${i + 1}`,
+          en: `${item.from ? "from " : ""}${aedText(item.aed)}`,
+          ar: `${item.from ? "ابتداءً من " : ""}${item.aed.toLocaleString("en-US")} درهم`,
+          meaning: `the price of ${item.name}`,
+        })),
+      },
       allowed: { prices: found.map((i) => i.aed), slots: [], hourTimes: [], days: [] },
     };
   }
@@ -317,12 +380,25 @@ export function decide(
       facts: {
         intent: "booking",
         booking: {
-          requestedTime: slotText(wanted),
+          requestedDay: wanted.day,
           clinicOpenThen: open,
           requestedTimeIsFree: free,
-          freeTimes: offered.map(slotText),
-          hoursThatDay: `${wanted.day} ${clock(hours.open)} to ${clock(hours.close)}`,
         },
+        placeholders: [
+          // The requested time itself is never given when it is taken or closed,
+          // so Claude cannot repeat it. It can only say "that time".
+          ...offered.flatMap((slot, i) => slotPlaceholders(i + 1, slot)),
+          ...(open
+            ? []
+            : [
+                {
+                  token: "HOURS_THAT_DAY",
+                  en: `${wanted.day} ${clock(hours.open)} to ${clock(hours.close)}`,
+                  ar: `${ARABIC_DAYS[wanted.day]} من ${clock(hours.open)} إلى ${clock(hours.close)}`,
+                  meaning: `the clinic's opening hours on ${wanted.day}`,
+                },
+              ]),
+        ],
       },
       allowed: {
         prices: [],

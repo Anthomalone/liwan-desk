@@ -4,9 +4,78 @@
 // These are word and number checks. They catch the common mistakes, not every
 // possible one, which is why a failed check always goes to a human.
 
-import { DAY_WORDS, type Allowed, type Day } from "./clinic";
+import { DAY_WORDS, type Allowed, type Day, type Placeholder } from "./clinic";
 
 export type CheckResult = { name: string; passed: boolean; detail: string };
+
+// ---- Filling in the facts ------------------------------------------------------------
+
+/**
+ * Claude writes tokens like [PRICE_1] or [SLOT_1_TIME]. The code swaps each one for the
+ * exact fact, so Claude never types a price, a day or a time itself.
+ * The draft is rejected if it uses a token it was not given, or leaves one out.
+ */
+export function fillPlaceholders(
+  draft: string,
+  placeholders: Placeholder[],
+  language: string,
+): { text: string; check: CheckResult } {
+  const name = "Facts filled in by code, none invented";
+  const byToken = new Map(placeholders.map((p) => [p.token, p]));
+  const used = new Set<string>();
+  const unknown = new Set<string>();
+
+  const text = draft.replace(/\[([A-Z][A-Z0-9_]*)\]/g, (whole, token: string) => {
+    const p = byToken.get(token);
+    if (!p) {
+      unknown.add(token);
+      return whole;
+    }
+    used.add(token);
+    return language === "arabic" ? p.ar : p.en;
+  });
+
+  const missing = placeholders.map((p) => p.token).filter((t) => !used.has(t));
+  const problems = [
+    ...[...unknown].map((t) => `[${t}] is not a placeholder it was given`),
+    ...missing.map((t) => `[${t}] was not used`),
+  ];
+
+  // Claude may not type a clock time itself: every time comes from a placeholder.
+  const typed = findTimes(normalize(draft)).hits;
+  if (typed.length > 0) {
+    const shown = [...draft.matchAll(/\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2}/gi)].map((m) => m[0]);
+    problems.push(`Claude typed a time itself (${shown.join(", ") || "a clock time"})`);
+  }
+
+  // Each free time's day and time placeholders must sit right next to each other,
+  // so a day can never be paired with another slot's time.
+  for (const n of [1, 2, 3, 4, 5]) {
+    const day = draft.indexOf(`[SLOT_${n}_DAY]`);
+    const time = draft.indexOf(`[SLOT_${n}_TIME]`);
+    if (day === -1 || time === -1) continue;
+    const gap =
+      day < time
+        ? draft.slice(day + `[SLOT_${n}_DAY]`.length, time)
+        : draft.slice(time + `[SLOT_${n}_TIME]`.length, day);
+    if (gap.length > 24 || /[\[\]\d]/.test(gap) || findDays(gap).length > 0) {
+      problems.push(`[SLOT_${n}_DAY] and [SLOT_${n}_TIME] are not written together`);
+    }
+  }
+  return {
+    text,
+    check:
+      problems.length === 0
+        ? {
+            name,
+            passed: true,
+            detail: `Filled in ${placeholders.length} placeholder${placeholders.length === 1 ? "" : "s"}: ${placeholders
+              .map((p) => `[${p.token}] = ${language === "arabic" ? p.ar : p.en}`)
+              .join(", ")}`,
+          }
+        : { name, passed: false, detail: problems.join("; ") },
+  };
+}
 
 // ---- Helpers ------------------------------------------------------------------
 
@@ -150,6 +219,8 @@ function checkTimes(rawText: string, allowed: Allowed): CheckResult {
 
   for (const t of hits) {
     const s = sentences.find((x) => t.index >= x.start && t.index <= x.end)!;
+    // Which day goes with which time is guaranteed by the placeholder check
+    // (fillPlaceholders). Here the time only has to be free on a day in this sentence.
     const sentenceDays = days.filter((d) => d.index >= s.start && d.index <= s.end).map((d) => d.day);
     const isHourTime = allowed.hourTimes.includes(t.minutes);
     const matchesSlot =
@@ -158,7 +229,7 @@ function checkTimes(rawText: string, allowed: Allowed): CheckResult {
         : allowed.slots.some((slot) => slot.time === t.minutes);
     if (!isHourTime && !matchesSlot) {
       problems.push(
-        `${sentenceDays.length ? `${sentenceDays.join("/")} ` : ""}${clock(t.minutes)} is not a free time it was given`,
+        `${[...new Set(sentenceDays)].join("/")}${sentenceDays.length ? " " : ""}${clock(t.minutes)} is not a free time it was given`,
       );
     }
   }

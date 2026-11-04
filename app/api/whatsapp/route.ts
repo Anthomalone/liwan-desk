@@ -16,7 +16,7 @@ import {
   classifyMessage,
 } from "@/lib/jev";
 import { ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
-import { checkReply } from "@/lib/replycheck";
+import { checkReply, fillPlaceholders } from "@/lib/replycheck";
 
 type Step = { label: string; detail: string; tone?: "flag" };
 
@@ -123,10 +123,19 @@ export async function POST(request: Request) {
           detail:
             `${Math.round(written.ms)} ms, cost ${money(written.costUsd)}, ` +
             `${written.inputTokens} input and ${written.outputTokens} output tokens, ` +
-            `model ${written.model}. Draft: "${written.text.replace(/\n/g, " / ")}"`,
+            `model ${written.model}. Draft with placeholders: "${written.text.replace(/\n/g, " / ")}"`,
         });
 
-        const results = checkReply(written.text, decision.allowed);
+        // Code types the prices, days and times into Claude's draft.
+        const filled = fillPlaceholders(written.text, decision.facts.placeholders, language);
+        // The four checks run on exactly what the customer would read.
+        const results = [filled.check, ...checkReply(filled.text, decision.allowed)];
+        if (filled.check.passed) {
+          steps.push({
+            label: "Code filled in the facts",
+            detail: `Final reply: "${filled.text.replace(/\n/g, " / ")}"`,
+          });
+        }
         for (const r of results) {
           steps.push({
             label: `Reply check ${r.passed ? "passed" : "FAILED"}: ${r.name}`,
@@ -136,7 +145,7 @@ export async function POST(request: Request) {
         }
         const failed = results.filter((r) => !r.passed);
         if (failed.length === 0) {
-          reply = written.text;
+          reply = filled.text;
         } else {
           handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
         }
