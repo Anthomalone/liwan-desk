@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Step = { label: string; detail: string };
+type Step = { label: string; detail: string; tone?: "flag" };
 type Bubble = { id: number; from: "customer" | "agent"; text: string; time: string };
 type Run = { id: number; message: string; steps: Step[] };
 
@@ -166,11 +166,20 @@ export default function PhonePage() {
               </p>
               <ol className="mt-2 space-y-2 border-l-2 border-zinc-200 pl-4">
                 {run.steps.map((s, i) => (
-                  <li key={i} className="text-sm">
+                  <li
+                    key={i}
+                    className={`text-sm ${
+                      s.tone === "flag"
+                        ? "rounded bg-amber-50 px-2 py-1 text-amber-900"
+                        : ""
+                    }`}
+                  >
                     <p className="font-medium">
                       {i + 1}. {s.label}
                     </p>
-                    <p className="text-zinc-600">{s.detail}</p>
+                    <p className={s.tone === "flag" ? "" : "text-zinc-600"}>
+                      {s.detail}
+                    </p>
                   </li>
                 ))}
               </ol>

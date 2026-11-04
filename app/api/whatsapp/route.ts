@@ -1,6 +1,8 @@
 // The agent's front door. Receives WhatsApp Cloud API webhook payloads.
-// For now: it classifies the message, records the steps it took and echoes it back.
+// Jev sorts the message, the clinic rules (lib/clinic.ts) decide what to do,
+// and every step is returned so the panel can show it.
 
+import { decide } from "@/lib/clinic";
 import {
   ANSWER_ROWS,
   ClassifyError,
@@ -8,7 +10,7 @@ import {
   classifyMessage,
 } from "@/lib/jev";
 
-type Step = { label: string; detail: string };
+type Step = { label: string; detail: string; tone?: "flag" };
 
 type IncomingText = {
   from: string;
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
 
   steps.push({ label: "Read text", detail: `"${body}"` });
 
+  let reply: string;
   try {
     const c = await classifyMessage(body);
     const engineName = c.engine === "jev" ? "Jev" : "Claude";
@@ -91,6 +94,10 @@ export async function POST(request: Request) {
         c.inputTokens !== null ? `, ${c.inputTokens} input tokens` : ""
       }, model ${c.model}`,
     });
+
+    const decision = decide(body, c.answers);
+    steps.push(...decision.checks);
+    reply = decision.reply;
   } catch (error) {
     const e = error instanceof ClassifyError ? error : null;
     const engineName = e?.engine === "claude" ? "Claude" : "Jev";
@@ -98,15 +105,18 @@ export async function POST(request: Request) {
       label: `${engineName} call failed`,
       detail: `${e ? e.message : "Unknown error"}${
         e ? ` (after ${Math.round(e.ms)} ms, no retry)` : ""
-      }. Answers are treated as not sure.`,
+      }.`,
     });
+    steps.push({
+      label: "Result: flagged for a person",
+      detail: "The message could not be sorted, so it is treated as not sure",
+      tone: "flag",
+    });
+    reply =
+      "Thanks for your message. I have passed it to our team and someone will reply to you shortly.";
   }
 
-  const reply = body;
-  steps.push({
-    label: "Wrote reply",
-    detail: "Echo: repeated the message back (no agent yet)",
-  });
+  steps.push({ label: "Wrote reply", detail: `"${reply.replace(/\n/g, " / ")}"` });
 
   return Response.json({ steps, reply });
 }
