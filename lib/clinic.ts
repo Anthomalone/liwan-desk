@@ -1,5 +1,6 @@
 // The clinic's rules, as plain code. No prompt decides anything here.
 // Jev sorts the message; this file checks the facts and decides what happens.
+// When the message can be answered, it returns the facts Claude may use.
 
 import type { Answer } from "./jev";
 
@@ -88,23 +89,48 @@ export type Check = {
   tone?: "flag";
 };
 
-export type Decision = {
-  checks: Check[];
-  reply: string;
-  flagged: boolean;
+/** The only facts Claude is allowed to use when it writes the reply. */
+export type Facts = {
+  intent: "price question" | "booking" | "opening hours";
+  prices?: { treatment: string; price: string }[];
+  booking?: {
+    requestedTime: string;
+    clinicOpenThen: boolean;
+    requestedTimeIsFree: boolean;
+    /** Free times to offer. If the requested time is free, it is the only one. */
+    freeTimes: string[];
+    hoursThatDay: string;
+  };
+  openingHours?: string;
 };
 
-const HANDOVER_REPLY =
-  "Thanks for your message. I have passed it to our team and someone will reply to you shortly.";
+/** What the reply checker lets through. Never sent to Claude. */
+export type Allowed = {
+  prices: number[];
+  /** Day and time pairs the reply may mention. */
+  slots: Slot[];
+  /** Times the reply may mention on any day (opening and closing times). */
+  hourTimes: number[];
+  days: Day[];
+};
+
+export type Decision = {
+  checks: Check[];
+  flagged: boolean;
+  /** Why the message goes to a person. */
+  reason?: string;
+  facts?: Facts;
+  allowed?: Allowed;
+};
 
 function flag(checks: Check[], reason: string): Decision {
   checks.push({ label: "Result: flagged for a person", detail: reason, tone: "flag" });
-  return { checks, reply: HANDOVER_REPLY, flagged: true };
+  return { checks, flagged: true, reason };
 }
 
 // ---- Reading the message (plain code, no AI) ---------------------------------------
 
-const DAY_WORDS: [RegExp, Day][] = [
+export const DAY_WORDS: [RegExp, Day][] = [
   [/\bsat(?:urday)?\b/i, "Saturday"],
   [/\bsun(?:day)?\b/i, "Sunday"],
   [/\bmon(?:day)?\b/i, "Monday"],
@@ -199,8 +225,18 @@ export function decide(
 
   if (intent.bestGuess === "opening hours") {
     checks.push({ label: "Check: opening hours", detail: HOURS_TEXT });
-    checks.push({ label: "Result: answered from the hours", detail: "Reply sent" });
-    return { checks, reply: `We are open ${HOURS_TEXT}.`, flagged: false };
+    checks.push({ label: "Result: can answer from the hours", detail: "Claude writes the reply" });
+    return {
+      checks,
+      flagged: false,
+      facts: { intent: "opening hours", openingHours: HOURS_TEXT },
+      allowed: {
+        prices: [],
+        slots: [],
+        hourTimes: [hm(9), hm(16), hm(21)],
+        days: [...DAYS],
+      },
+    };
   }
 
   if (intent.bestGuess === "price question") {
@@ -212,15 +248,21 @@ export function decide(
       });
       return flag(checks, "Treatment is not on the price list");
     }
-    const lines = found.map(
-      (item) => `${item.name}: ${item.from ? "from " : ""}${aedText(item.aed)}`,
-    );
+    const prices = found.map((item) => ({
+      treatment: item.name,
+      price: `${item.from ? "from " : ""}${aedText(item.aed)}`,
+    }));
     checks.push({
       label: "Check: treatment on the price list",
-      detail: `Found ${lines.join("; ")}`,
+      detail: `Found ${prices.map((p) => `${p.treatment}: ${p.price}`).join("; ")}`,
     });
-    checks.push({ label: "Result: answered from the price list", detail: "Reply sent" });
-    return { checks, reply: lines.join("\n"), flagged: false };
+    checks.push({ label: "Result: can answer from the price list", detail: "Claude writes the reply" });
+    return {
+      checks,
+      flagged: false,
+      facts: { intent: "price question", prices },
+      allowed: { prices: found.map((i) => i.aed), slots: [], hourTimes: [], days: [] },
+    };
   }
 
   if (intent.bestGuess === "booking") {
@@ -255,21 +297,40 @@ export function decide(
       label: "Check: free slot",
       detail: free ? `${slotText(wanted)} is free` : open ? `${slotText(wanted)} is taken` : "Not a slot (closed)",
     });
+
+    let offered: Slot[];
     if (free) {
-      checks.push({ label: "Result: slot is free", detail: "Reply sent" });
-      return { checks, reply: `${slotText(wanted)} is free.`, flagged: false };
+      offered = [wanted];
+      checks.push({ label: "Result: slot is free", detail: "Claude writes the reply" });
+    } else {
+      offered = nearestFree(wanted, 2);
+      checks.push({
+        label: "Check: two nearest free slots",
+        detail: offered.map(slotText).join(" and "),
+      });
+      checks.push({ label: "Result: offer the nearest free slots", detail: "Claude writes the reply" });
     }
 
-    const near = nearestFree(wanted, 2);
-    checks.push({
-      label: "Check: two nearest free slots",
-      detail: near.map(slotText).join(" and "),
-    });
-    checks.push({ label: "Result: offered the nearest free slots", detail: "Reply sent" });
     return {
       checks,
-      reply: `${slotText(wanted)} is not available. The nearest free times are ${near.map(slotText).join(" and ")}.`,
       flagged: false,
+      facts: {
+        intent: "booking",
+        booking: {
+          requestedTime: slotText(wanted),
+          clinicOpenThen: open,
+          requestedTimeIsFree: free,
+          freeTimes: offered.map(slotText),
+          hoursThatDay: `${wanted.day} ${clock(hours.open)} to ${clock(hours.close)}`,
+        },
+      },
+      allowed: {
+        prices: [],
+        slots: offered,
+        // Opening times may be mentioned when the clinic is closed at the requested time.
+        hourTimes: open ? [] : [hours.open, hours.close],
+        days: [...new Set([wanted.day, ...offered.map((s) => s.day)])],
+      },
     };
   }
 

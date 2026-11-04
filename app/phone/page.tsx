@@ -3,8 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 
 type Step = { label: string; detail: string; tone?: "flag" };
-type Bubble = { id: number; from: "customer" | "agent"; text: string; time: string };
+type Bubble = {
+  id: number;
+  from: "customer" | "agent";
+  by?: "receptionist";
+  text: string;
+  time: string;
+};
 type Run = { id: number; message: string; steps: Step[] };
+type Handed = {
+  id: number;
+  customerMessage: string;
+  reason: string;
+  answer: string | null;
+};
 
 const CUSTOMER_NUMBER = "15551234567";
 
@@ -12,9 +24,46 @@ function clock() {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+// Exactly the shape the WhatsApp Cloud API sends for an incoming text message.
+function buildWhatsappPayload(body: string, id: number) {
+  const now = Date.now();
+  return {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "WHATSAPP_BUSINESS_ACCOUNT_ID",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: {
+                display_phone_number: "15550000000",
+                phone_number_id: "PHONE_NUMBER_ID",
+              },
+              contacts: [{ profile: { name: "Customer" }, wa_id: CUSTOMER_NUMBER }],
+              messages: [
+                {
+                  from: CUSTOMER_NUMBER,
+                  id: `wamid.SIM${now}${id}`,
+                  timestamp: String(Math.floor(now / 1000)),
+                  type: "text",
+                  text: { body },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export default function PhonePage() {
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [handed, setHanded] = useState<Handed[]>([]);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
@@ -34,40 +83,11 @@ export default function PhonePage() {
     const id = nextId.current++;
     setBubbles((b) => [...b, { id, from: "customer", text: body, time: clock() }]);
 
-    // Exactly the shape the WhatsApp Cloud API sends for an incoming text message.
-    const payload = {
-      object: "whatsapp_business_account",
-      entry: [
-        {
-          id: "WHATSAPP_BUSINESS_ACCOUNT_ID",
-          changes: [
-            {
-              field: "messages",
-              value: {
-                messaging_product: "whatsapp",
-                metadata: {
-                  display_phone_number: "15550000000",
-                  phone_number_id: "PHONE_NUMBER_ID",
-                },
-                contacts: [{ profile: { name: "Customer" }, wa_id: CUSTOMER_NUMBER }],
-                messages: [
-                  {
-                    from: CUSTOMER_NUMBER,
-                    id: `wamid.SIM${Date.now()}${id}`,
-                    timestamp: String(Math.floor(Date.now() / 1000)),
-                    type: "text",
-                    text: { body },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      ],
-    };
+    const payload = buildWhatsappPayload(body, id);
 
     let steps: Step[];
     let reply: string | null = null;
+    let handover: { reason: string } | null = null;
     try {
       const res = await fetch("/api/whatsapp", {
         method: "POST",
@@ -77,6 +97,7 @@ export default function PhonePage() {
       const data = await res.json();
       steps = data.steps ?? [];
       reply = data.reply ?? null;
+      handover = data.handover ?? null;
       if (!res.ok) {
         steps = [...steps, { label: "Error", detail: `Server answered ${res.status}` }];
       }
@@ -85,6 +106,12 @@ export default function PhonePage() {
     }
 
     setRuns((r) => [...r, { id, message: body, steps }]);
+    if (handover) {
+      setHanded((h) => [
+        ...h,
+        { id, customerMessage: body, reason: handover.reason, answer: null },
+      ]);
+    }
     if (reply !== null) {
       const replyText = reply;
       setBubbles((b) => [
@@ -95,6 +122,19 @@ export default function PhonePage() {
     setSending(false);
   }
 
+  function answerAsReceptionist(entry: Handed) {
+    const answer = (drafts[entry.id] ?? "").trim();
+    if (!answer) return;
+    setBubbles((b) => [
+      ...b,
+      { id: nextId.current++, from: "agent", by: "receptionist", text: answer, time: clock() },
+    ]);
+    setHanded((h) => h.map((x) => (x.id === entry.id ? { ...x, answer } : x)));
+    setDrafts((d) => ({ ...d, [entry.id]: "" }));
+  }
+
+  const waiting = handed.filter((h) => h.answer === null).length;
+
   return (
     <main className="flex h-screen bg-zinc-100 text-zinc-900">
       <section className="flex flex-1 items-center justify-center p-4">
@@ -104,7 +144,7 @@ export default function PhonePage() {
               L
             </div>
             <div>
-              <p className="text-sm font-semibold leading-tight">Liwan Desk</p>
+              <p className="text-sm font-semibold leading-tight">Liwan Dental</p>
               <p className="text-xs text-white/70">online</p>
             </div>
           </header>
@@ -125,6 +165,11 @@ export default function PhonePage() {
                     b.from === "customer" ? "bg-[#d9fdd3]" : "bg-white"
                   }`}
                 >
+                  {b.by === "receptionist" && (
+                    <p className="mb-0.5 text-[10px] font-semibold text-[#075e54]">
+                      Receptionist
+                    </p>
+                  )}
                   <p className="whitespace-pre-wrap break-words">{b.text}</p>
                   <p className="mt-1 text-right text-[10px] text-zinc-500">{b.time}</p>
                 </div>
@@ -151,8 +196,46 @@ export default function PhonePage() {
         </div>
       </section>
 
-      <aside className="w-[420px] overflow-y-auto border-l border-zinc-300 bg-white p-5">
-        <h2 className="text-lg font-semibold">What the agent did</h2>
+      <aside className="w-[440px] overflow-y-auto border-l border-zinc-300 bg-white p-5">
+        <h2 className="text-lg font-semibold">
+          Handed to a person{waiting > 0 ? ` (${waiting} waiting)` : ""}
+        </h2>
+        {handed.length === 0 && (
+          <p className="mt-2 text-sm text-zinc-500">Nothing handed over yet.</p>
+        )}
+        <div className="mt-3 space-y-3">
+          {handed.map((h) => (
+            <div key={h.id} className="rounded border border-amber-300 bg-amber-50 p-3 text-sm">
+              <p className="font-medium">Message {h.id}: “{h.customerMessage}”</p>
+              <p className="mt-1 text-amber-900">Why: {h.reason}</p>
+              {h.answer === null ? (
+                <div className="mt-2 flex gap-2">
+                  <input
+                    value={drafts[h.id] ?? ""}
+                    onChange={(e) => setDrafts((d) => ({ ...d, [h.id]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") answerAsReceptionist(h);
+                    }}
+                    placeholder="Reply as the receptionist"
+                    className="flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-sm outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => answerAsReceptionist(h)}
+                    disabled={!(drafts[h.id] ?? "").trim()}
+                    className="rounded bg-[#075e54] px-3 py-1 text-sm font-medium text-white disabled:opacity-50"
+                  >
+                    Reply
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-2 text-zinc-700">Answered: “{h.answer}”</p>
+              )}
+            </div>
+          ))}
+        </div>
+
+        <h2 className="mt-8 text-lg font-semibold">What the agent did</h2>
         {runs.length === 0 && (
           <p className="mt-3 text-sm text-zinc-500">
             Send a message and every step will be listed here.
