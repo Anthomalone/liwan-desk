@@ -29,7 +29,9 @@ type IncomingText = {
 };
 
 type WebhookPayload = {
-  entry?: { changes?: { value?: { messages?: IncomingText[] } }[] }[];
+  entry?: {
+    changes?: { value?: { messages?: IncomingText[]; statuses?: unknown[] } }[];
+  }[];
 };
 
 const money = (n: number) => `$${n.toFixed(7)}`;
@@ -37,12 +39,32 @@ const money = (n: number) => `$${n.toFixed(7)}`;
 // Claude writes the reply at most this many times (one try, one rewrite).
 const MAX_TRIES = 2;
 
+// Size limits, so one huge request cannot run up the model bill.
+const MAX_BODY_CHARS = 20_000; // the whole webhook
+const MAX_MESSAGE_CHARS = 1_000; // one customer message
+
 export async function POST(request: Request) {
   const steps: Step[] = [];
 
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_CHARS) {
+    return Response.json(
+      {
+        steps: [{ label: "Rejected", detail: `Body is longer than ${MAX_BODY_CHARS} characters` }],
+        reply: null,
+        handover: null,
+      },
+      { status: 413 },
+    );
+  }
+
   let payload: WebhookPayload;
   try {
-    payload = await request.json();
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("not an object");
+    }
+    payload = parsed as WebhookPayload;
     steps.push({
       label: "Received webhook",
       detail: "POST /api/whatsapp with a JSON body",
@@ -50,7 +72,7 @@ export async function POST(request: Request) {
   } catch {
     return Response.json(
       {
-        steps: [{ label: "Rejected", detail: "Body was not valid JSON" }],
+        steps: [{ label: "Rejected", detail: "Body was not a JSON object" }],
         reply: null,
         handover: null,
       },
@@ -58,8 +80,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const message = payload.entry?.[0]?.changes?.[0]?.value?.messages?.[0];
+  const value = payload.entry?.[0]?.changes?.[0]?.value;
+  const message = value?.messages?.[0];
   if (!message) {
+    // WhatsApp also sends delivery and read notices. They need a 200, or it retries them.
+    if (Array.isArray(value?.statuses)) {
+      steps.push({
+        label: "Ignored",
+        detail: "Delivery or read notice, not a customer message",
+      });
+      return Response.json({ steps, reply: null, handover: null });
+    }
     steps.push({
       label: "Rejected",
       detail: "No message found at entry[0].changes[0].value.messages[0]",
@@ -79,6 +110,26 @@ export async function POST(request: Request) {
       detail: `Message type "${message.type ?? "unknown"}" has no text.body`,
     });
     return Response.json({ steps, reply: null, handover: null });
+  }
+
+  if (body.length > MAX_MESSAGE_CHARS) {
+    // No model is called for a message this long: a person reads it.
+    const holding = holdingReply("english");
+    steps.push({
+      label: "Read text",
+      detail: `"${body.slice(0, 120)}..." (${body.length} characters)`,
+    });
+    steps.push({
+      label: "Result: handed to a person",
+      detail: `Message is longer than ${MAX_MESSAGE_CHARS} characters, so no model was called. Sent the holding reply and added the conversation to the list.`,
+      tone: "flag",
+    });
+    steps.push({ label: "Sent reply", detail: `"${holding}"` });
+    return Response.json({
+      steps,
+      reply: holding,
+      handover: { reason: `Message longer than ${MAX_MESSAGE_CHARS} characters` },
+    });
   }
 
   steps.push({ label: "Read text", detail: `"${body}"` });
@@ -215,7 +266,7 @@ export async function POST(request: Request) {
     return Response.json({ steps, reply, handover: { reason: handoverReason } });
   }
 
-  steps.push({ label: "Result: reply sent", detail: "All four reply checks passed" });
+  steps.push({ label: "Result: reply sent", detail: "Every reply check passed" });
   steps.push({ label: "Sent reply", detail: `"${reply.replace(/\n/g, " / ")}"` });
   return Response.json({ steps, reply, handover: null });
 }
