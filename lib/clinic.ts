@@ -245,6 +245,55 @@ function nearestFree(wanted: Slot, count: number): Slot[] {
     .sort((a, b) => weekMinute(a) - weekMinute(b));
 }
 
+// ---- Safety words (plain code, so Jev's single label is never the only guard) --------
+
+/** Arabic: strip marks, fold alef, ya and ta marbuta forms, so spellings match. */
+export function foldArabic(text: string): string {
+  return text
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه");
+}
+
+/** A whole Arabic word, allowing the common one-letter prefixes and "al". */
+function arabicWords(words: string[]): RegExp {
+  const body = words.map((w) => foldArabic(w)).join("|");
+  return new RegExp(`(?<![\\u0600-\\u06FF])(?:و|ب|ل|ف|ك)?(?:ال)?(?:${body})(?![\\u0600-\\u06FF])`);
+}
+
+const SYMPTOM_EN =
+  /\b(?:pain(?:ful)?|aching|ache|toothache|hurts?|hurting|sore|swell(?:ing|s)?|swollen|bleed(?:ing|s)?|blood|broke|broken|crack(?:ed)?|chipp?ed|knocked out|loose tooth|abscess|infect(?:ed|ion)|fever|pus|numb(?:ness)?|throbbing)\b/i;
+const SYMPTOM_AR = arabicWords([
+  "ألم", "وجع", "يوجعني", "يؤلم", "ورم", "تورم", "منتفخ", "نزيف", "ينزف", "دم",
+  "مكسور", "كسر", "انكسر", "مشقق", "التهاب", "خراج", "حرارة", "صديد",
+]);
+
+const PERSON_EN =
+  /\b(?:human|real person|receptionist|manager|staff member|speak (?:to|with)|talk (?:to|with)|call me|phone me|ring me|call back|callback)\b|(?<!in )\bperson\b/i;
+const PERSON_AR = arabicWords([
+  "موظف", "موظفة", "شخص", "مدير", "استقبال", "كلمني", "كلموني", "اتصل بي", "اتصلوا بي", "اتكلم مع",
+]);
+
+const CHANGE_EN =
+  /\b(?:cancel(?:l?ing|led)?|re-?schedul(?:e|ing|ed)|postpone|change (?:my|the|our) (?:appointment|booking|time|slot|date)|move (?:my|the|our) (?:appointment|booking))\b/i;
+const CHANGE_AR = arabicWords(["إلغاء", "ألغي", "الغي", "تأجيل", "تغيير الموعد", "تعديل الموعد", "غير موعدي"]);
+
+function safetyReason(message: string): { reason: string; found: string } | null {
+  const folded = foldArabic(message);
+  const hit = (en: RegExp, ar: RegExp) => message.match(en)?.[0] ?? folded.match(ar)?.[0] ?? null;
+
+  const symptom = hit(SYMPTOM_EN, SYMPTOM_AR);
+  if (symptom) return { reason: "Symptom words in the message", found: `symptom "${symptom}"` };
+  const change = hit(CHANGE_EN, CHANGE_AR);
+  if (change) {
+    return { reason: "Cancel or change of an existing appointment", found: `change "${change}"` };
+  }
+  const person = hit(PERSON_EN, PERSON_AR);
+  if (person) return { reason: "The customer asked for a person", found: `person "${person}"` };
+  return null;
+}
+
 // ---- The rules ----------------------------------------------------------------------
 
 export function decide(
@@ -260,10 +309,20 @@ export function decide(
     detail: `intent "${intent.label}", wants a person "${answers.wants_person.label}"`,
   });
 
+  // Plain-code words come first: they hold even when Jev picks the wrong single label
+  // (for example a price question that also describes bleeding).
+  const safety = safetyReason(message);
+  checks.push({
+    label: "Check: safety words in the message",
+    detail: safety ? safety.found : "No symptom, person or cancel words found",
+  });
+  if (safety) return flag(checks, safety.reason);
+
   if (intent.notSure) return flag(checks, "Intent is not sure");
   if (intent.bestGuess === "emergency") return flag(checks, "Emergency");
   if (intent.bestGuess === "complaint") return flag(checks, "Complaint");
-  if (answers.wants_person.label === "yes") {
+  // A doubtful "yes" still counts: a customer who wants a person must never be ignored.
+  if (answers.wants_person.bestGuess === "yes") {
     return flag(checks, "The customer asked for a person");
   }
 
