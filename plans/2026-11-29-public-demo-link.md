@@ -77,3 +77,23 @@ Six points, none dismissed: known-word list instead of topic keywords (1), AI wo
 - No panel line in these runs names Claude, Jev or confidence. Outcome log lines hold no message text.
 - 375px and 1280px in the built-in browser: notice, chat and panels fit.
 - Not checked: a real phone with keyboard open, answering as receptionist on a phone, Netlify itself, the `AI_MODE=live` path.
+
+## Codex review
+
+### Round 1: FINDINGS(9)
+
+1. Live AI reachable online with no limits: Fixed (never runs in a production build).
+2. Urgent request answered with a price: Fixed.
+3. Two booking options mixed up: Fixed.
+4. Live mode could pass an unsupported promise: Dismissed for this release; live AI cannot run in a published build. Fix before live AI goes public.
+5. Live mode ignores doubt on "wants a person": Dismissed, same condition as 4.
+6. Jev answers not schema-checked: Dismissed, same condition as 4.
+7. Request size and shape checks: Dismissed for the demo. Fix before real WhatsApp.
+8. Log missed clinic checks: Fixed.
+9. Panel repeats the message and a made-up number: Dismissed; showing the steps is the demo, and logs hold no message text.
+
+### Round 2: FINDINGS(8), awaiting the owner's decision on new points
+
+- New: past charge or request for a deal answered with a price (2); impossible time such as 12:99 read as 12:00 (3).
+- Repeats of dismissed points: 1 (local development only), 4, 5, 6, 7 (as 6 and 7).
+- 8, log wording and results: not yet decided.
