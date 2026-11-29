@@ -231,6 +231,33 @@ function findTime(text: string): { time: number; how: string } | null {
   return null;
 }
 
+/** "Thursday 12pm or Wednesday 7pm": the parser above could pair the wrong day and time. */
+function hasSeveralOptions(text: string): boolean {
+  const days = [...DAY_WORDS.map(([pattern]) => pattern.source), "\\btoday\\b", "\\btomorrow\\b"];
+  const dayCount = text.match(new RegExp(days.join("|"), "gi"))?.length ?? 0;
+  const times =
+    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\bnoon\b|(?:\b(?:at|around)|@)\s*\d{1,2}(?::\d{2})?(?:\s*(?:am|pm))?\b/gi;
+  const timeCount = text.match(times)?.length ?? 0;
+  const otherNumbers = /\d/.test(text.replace(times, " "));
+  return /\bor\b/i.test(text) || dayCount > 1 || timeCount > 1 || (timeCount === 1 && otherNumbers);
+}
+
+/** "12:99 pm" or "25:00": the looser patterns above would read part of it as a real time. */
+function hasImpossibleTime(text: string): boolean {
+  return [...text.matchAll(/(\d+)(?::(\d+))?\s*(am\b|pm\b)?/gi)].some(([, h, min, half]) => {
+    const hour = Number(h);
+    if (half ? hour < 1 || hour > 12 : hour > 23) return true;
+    return min !== undefined && (min.length !== 2 || Number(min) > 59);
+  });
+}
+
+/** "5 in the morning": the parser reads a bare 5 as 17:00, so a person checks these. */
+function hasTimeOfDayWords(text: string): boolean {
+  return /\b(?:morning|afternoon|evening|night|tonight)\b/i.test(
+    text.replace(/\bgood (?:morning|afternoon|evening)\b/gi, " "),
+  );
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -328,7 +355,7 @@ export function decide(
 
   if (intent.bestGuess === "opening hours") {
     checks.push({ label: "Check: opening hours", detail: HOURS_TEXT });
-    checks.push({ label: "Result: can answer from the hours", detail: "Claude writes the reply" });
+    checks.push({ label: "Result: can answer from the hours", detail: "A reply is written from these facts only" });
     return {
       checks,
       flagged: false,
@@ -369,7 +396,7 @@ export function decide(
       label: "Check: treatment on the price list",
       detail: `Found ${prices.map((p) => `${p.treatment}: ${p.price}`).join("; ")}`,
     });
-    checks.push({ label: "Result: can answer from the price list", detail: "Claude writes the reply" });
+    checks.push({ label: "Result: can answer from the price list", detail: "A reply is written from these facts only" });
     return {
       checks,
       flagged: false,
@@ -388,6 +415,18 @@ export function decide(
   }
 
   if (intent.bestGuess === "booking") {
+    if (hasSeveralOptions(message)) {
+      checks.push({ label: "Check: one day and one time", detail: "More than one option in the message" });
+      return flag(checks, "More than one day or time asked for");
+    }
+    if (hasImpossibleTime(message)) {
+      checks.push({ label: "Check: a real clock time", detail: "The message has a time that does not exist" });
+      return flag(checks, "That is not a real clock time");
+    }
+    if (hasTimeOfDayWords(message)) {
+      checks.push({ label: "Check: time of day in words", detail: "Morning, afternoon or evening is mentioned" });
+      return flag(checks, "A time of day given in words");
+    }
     const day = findDay(message, now);
     const time = findTime(message);
     if (!day || !time) {
@@ -423,14 +462,14 @@ export function decide(
     let offered: Slot[];
     if (free) {
       offered = [wanted];
-      checks.push({ label: "Result: slot is free", detail: "Claude writes the reply" });
+      checks.push({ label: "Result: slot is free", detail: "A reply is written from these facts only" });
     } else {
       offered = nearestFree(wanted, 2);
       checks.push({
         label: "Check: two nearest free slots",
         detail: offered.map(slotText).join(" and "),
       });
-      checks.push({ label: "Result: offer the nearest free slots", detail: "Claude writes the reply" });
+      checks.push({ label: "Result: offer the nearest free slots", detail: "A reply is written from these facts only" });
     }
 
     return {

@@ -1,8 +1,8 @@
 // The agent's front door. Receives WhatsApp Cloud API webhook payloads.
 //
-// 1. Jev sorts the message (lib/jev.ts).
+// 1. The message is sorted: by keywords (lib/templates.ts), or by Jev when AI_MODE=live.
 // 2. The clinic rules check the facts (lib/clinic.ts).
-// 3. Claude writes a reply from those facts only (lib/reply.ts).
+// 3. A reply is written from those facts only: a pre-written sentence, or Claude when live.
 // 4. Code checks the reply (lib/replycheck.ts). Only a reply that passes is sent.
 //    Anything else gets a holding reply and goes to a person.
 //
@@ -17,6 +17,7 @@ import {
 } from "@/lib/jev";
 import { type RetryNote, ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
 import { checkReply, fillPlaceholders } from "@/lib/replycheck";
+import { sortByKeywords, writeTemplate } from "@/lib/templates";
 
 type Step = { label: string; detail: string; tone?: "flag" };
 
@@ -43,7 +44,21 @@ const MAX_TRIES = 2;
 const MAX_BODY_CHARS = 20_000; // the whole webhook
 const MAX_MESSAGE_CHARS = 1_000; // one customer message
 
+// One line per message: how it ended and which checks ran. Never any message text.
+function logOutcome(live: boolean, steps: Step[], handoverReason: string | null) {
+  // Labels only: they are fixed wording. Step details can quote the message.
+  const checks = steps.map((s) => s.label).filter((l) => /^(Check:|Result:|Reply check )/.test(l));
+  console.log(
+    `[outcome] mode=${live ? "live" : "templates"} ` +
+      `result=${handoverReason ? "handed over" : "reply sent"} ` +
+      `reason=${JSON.stringify(handoverReason ?? "")} checks=${JSON.stringify(checks)}`,
+  );
+}
+
 export async function POST(request: Request) {
+  // Live AI costs money and has no usage limits: it must be switched on on purpose,
+  // and it never runs in a published (production) build, whatever the settings say.
+  const live = process.env.AI_MODE === "live" && process.env.NODE_ENV !== "production";
   const steps: Step[] = [];
 
   const raw = await request.text();
@@ -114,6 +129,7 @@ export async function POST(request: Request) {
 
   if (body.length > MAX_MESSAGE_CHARS) {
     // No model is called for a message this long: a person reads it.
+    logOutcome(live, steps, "Message too long");
     const holding = holdingReply("english");
     steps.push({
       label: "Read text",
@@ -139,36 +155,66 @@ export async function POST(request: Request) {
   let reply: string | null = null;
 
   try {
-    const c = await classifyMessage(body);
-    language = c.answers.language.label;
-    const engineName = c.engine === "jev" ? "Jev" : "Claude";
-    if (c.fallbackReason) {
+    let answers: Parameters<typeof decide>[1];
+    if (live) {
+      const c = await classifyMessage(body);
+      answers = c.answers;
+      language = c.answers.language.label;
+      const engineName = c.engine === "jev" ? "Jev" : "Claude";
+      if (c.fallbackReason) {
+        steps.push({
+          label: "Used Claude instead of Jev",
+          detail: `${c.fallbackReason}, so the same questions went to ${c.model} with structured output`,
+        });
+      }
+      for (const row of ANSWER_ROWS) {
+        const a = c.answers[row.name];
+        steps.push({
+          label: `${row.title}: ${a.label}`,
+          detail: a.notSure
+            ? `confidence ${a.confidence.toFixed(2)}, under ${JEV_MIN_CONFIDENCE}, so treated as not sure (best guess: ${a.bestGuess})`
+            : `confidence ${a.confidence.toFixed(2)}`,
+        });
+      }
       steps.push({
-        label: "Used Claude instead of Jev",
-        detail: `${c.fallbackReason}, so the same questions went to ${c.model} with structured output`,
+        label: `${engineName} call finished`,
+        detail: `${Math.round(c.ms)} ms, cost ${money(c.costUsd)}${
+          c.inputTokens !== null ? `, ${c.inputTokens} input tokens` : ""
+        }, model ${c.model}`,
+      });
+    } else {
+      const sorted = sortByKeywords(body);
+      language = sorted.language;
+      answers = sorted;
+      steps.push({
+        label: `Sorted by keywords: ${sorted.intent.label}`,
+        detail: `No AI used, cost ${money(0)}. Language: ${language}`,
       });
     }
-    for (const row of ANSWER_ROWS) {
-      const a = c.answers[row.name];
-      steps.push({
-        label: `${row.title}: ${a.label}`,
-        detail: a.notSure
-          ? `confidence ${a.confidence.toFixed(2)}, under ${JEV_MIN_CONFIDENCE}, so treated as not sure (best guess: ${a.bestGuess})`
-          : `confidence ${a.confidence.toFixed(2)}`,
-      });
-    }
-    steps.push({
-      label: `${engineName} call finished`,
-      detail: `${Math.round(c.ms)} ms, cost ${money(c.costUsd)}${
-        c.inputTokens !== null ? `, ${c.inputTokens} input tokens` : ""
-      }, model ${c.model}`,
-    });
 
-    const decision = decide(body, c.answers);
+    const decision = decide(body, answers);
     steps.push(...decision.checks);
 
     if (decision.flagged || !decision.facts || !decision.allowed) {
       handoverReason = decision.reason ?? "Flagged for a person";
+    } else if (!live) {
+      const draft = writeTemplate(decision.facts, language);
+      const filled = fillPlaceholders(draft, decision.facts.placeholders, language);
+      const results = [filled.check, ...checkReply(filled.text, decision.allowed)];
+      steps.push({
+        label: "Code wrote the reply from a pre-written sentence",
+        detail: `Final reply: "${filled.text}"`,
+      });
+      for (const r of results) {
+        steps.push({
+          label: `Reply check ${r.passed ? "passed" : "FAILED"}: ${r.name}`,
+          detail: r.detail,
+          tone: r.passed ? undefined : "flag",
+        });
+      }
+      const failed = results.filter((r) => !r.passed);
+      if (failed.length === 0) reply = filled.text;
+      else handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
     } else {
       // Claude gets two tries. If a check fails the first time, it is shown what was
       // wrong and rewrites once. A second failure goes to a person.
@@ -254,6 +300,8 @@ export async function POST(request: Request) {
     });
     handoverReason = "The message could not be sorted";
   }
+
+  logOutcome(live, steps, reply === null ? handoverReason : null);
 
   if (reply === null) {
     reply = holdingReply(language);

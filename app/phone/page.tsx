@@ -67,10 +67,11 @@ export default function PhonePage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
-  const chatEnd = useRef<HTMLDivElement>(null);
+  const chatBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    chatEnd.current?.scrollIntoView({ behavior: "smooth" });
+    // Scroll the chat box only, never the whole page (on a phone the panels sit below).
+    chatBox.current?.scrollTo({ top: chatBox.current.scrollHeight, behavior: "smooth" });
   }, [bubbles]);
 
   async function send(e: React.FormEvent) {
@@ -136,9 +137,14 @@ export default function PhonePage() {
   const waiting = handed.filter((h) => h.answer === null).length;
 
   return (
-    <main className="flex h-screen bg-zinc-100 text-zinc-900">
-      <section className="flex flex-1 items-center justify-center p-4">
-        <div className="flex h-[720px] max-h-full w-[380px] flex-col overflow-hidden rounded-[2rem] border-8 border-zinc-900 bg-[#efeae2] shadow-xl">
+    <main className="flex min-h-screen flex-col bg-zinc-100 text-zinc-900 md:h-screen md:min-h-0 md:flex-row">
+      <section className="flex min-w-0 flex-col items-center justify-center gap-3 p-3 md:min-h-0 md:flex-1 md:p-4">
+        <p className="w-full max-w-[380px] rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-950">
+          <strong>Demo with made-up data, no live AI.</strong> Ask about prices, opening hours or a
+          booking time; anything else goes to a receptionist list that you can answer yourself.
+          Please don’t type real names, numbers or health details.
+        </p>
+        <div className="flex h-[75svh] w-full max-w-[380px] flex-col md:h-[720px] md:min-h-0 md:shrink overflow-hidden rounded-[2rem] border-8 border-zinc-900 bg-[#efeae2] shadow-xl">
           <header className="flex items-center gap-3 bg-[#075e54] px-4 py-3 text-white">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/20 text-sm font-semibold">
               L
@@ -149,7 +155,7 @@ export default function PhonePage() {
             </div>
           </header>
 
-          <div className="flex-1 space-y-2 overflow-y-auto p-3">
+          <div ref={chatBox} className="flex-1 space-y-2 overflow-y-auto p-3">
             {bubbles.length === 0 && (
               <p className="mt-6 text-center text-xs text-zinc-500">
                 Type a message below as the customer.
@@ -175,7 +181,6 @@ export default function PhonePage() {
                 </div>
               </div>
             ))}
-            <div ref={chatEnd} />
           </div>
 
           <form onSubmit={send} className="flex items-center gap-2 bg-[#f0f2f5] p-2">
@@ -183,7 +188,7 @@ export default function PhonePage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type a message"
-              className="flex-1 rounded-full bg-white px-4 py-2 text-sm outline-none"
+              className="min-w-0 flex-1 rounded-full bg-white px-4 py-2 text-base outline-none md:text-sm"
             />
             <button
               type="submit"
@@ -196,7 +201,7 @@ export default function PhonePage() {
         </div>
       </section>
 
-      <aside className="w-[440px] overflow-y-auto border-l border-zinc-300 bg-white p-5">
+      <aside className="w-full border-t border-zinc-300 bg-white p-5 md:w-[440px] md:shrink-0 md:overflow-y-auto md:border-l md:border-t-0">
         <h2 className="text-lg font-semibold">
           Handed to a person{waiting > 0 ? ` (${waiting} waiting)` : ""}
         </h2>
@@ -217,7 +222,7 @@ export default function PhonePage() {
                       if (e.key === "Enter") answerAsReceptionist(h);
                     }}
                     placeholder="Reply as the receptionist"
-                    className="flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-sm outline-none"
+                    className="min-w-0 flex-1 rounded border border-zinc-300 bg-white px-2 py-1 text-base outline-none md:text-sm"
                   />
                   <button
                     type="button"
