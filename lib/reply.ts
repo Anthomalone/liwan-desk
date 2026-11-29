@@ -154,7 +154,16 @@ const HOLDING: Record<string, string> = {
   arabic: "شكرًا لك، لقد أحلت رسالتك إلى موظفة الاستقبال وستتواصل معك قريبًا.",
 };
 
+// For symptoms in the demo: nobody must be left waiting for a reply that never comes.
+const HURTING: Record<string, string> = {
+  english:
+    "Sorry to hear that. This is a demo, so nobody has been notified. If you are in pain, please contact a real dental clinic.",
+  arabic: "نأسف لسماع ذلك. هذه نسخة تجريبية ولم يتم إبلاغ أي شخص. إذا كنت تشعر بألم فيرجى التواصل مع عيادة أسنان حقيقية.",
+};
+
 /** The fixed reply when a person takes over. Arabic if the customer wrote in Arabic. */
-export function holdingReply(language: string): string {
-  return HOLDING[language] ?? HOLDING.english;
+export function holdingReply(language: string, reason?: string | null): string {
+  const hurting = reason === "Symptom words in the message" || reason === "Emergency";
+  const set = hurting ? HURTING : HOLDING;
+  return set[language] ?? set.english;
 }

@@ -17,7 +17,13 @@ import {
 } from "@/lib/jev";
 import { type RetryNote, ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
 import { checkReply, fillPlaceholders } from "@/lib/replycheck";
-import { sortByKeywords, writeTemplate } from "@/lib/templates";
+import {
+  type Pending,
+  readPending,
+  sortByKeywords,
+  withPending,
+  writeTemplate,
+} from "@/lib/templates";
 
 type Step = { label: string; detail: string; tone?: "flag" };
 
@@ -30,6 +36,8 @@ type IncomingText = {
 };
 
 type WebhookPayload = {
+  /** Sent by the demo page only: what the assistant asked for last. */
+  pending?: unknown;
   entry?: {
     changes?: { value?: { messages?: IncomingText[]; statuses?: unknown[] } }[];
   }[];
@@ -154,6 +162,11 @@ export async function POST(request: Request) {
   let handoverReason: string | null = null;
   let reply: string | null = null;
 
+  const pending = live ? null : readPending(payload.pending);
+  let nextPending: Pending | null = null;
+  // The message, completed with the day or time the customer gave just before.
+  let asked = body;
+
   try {
     let answers: Parameters<typeof decide>[1];
     if (live) {
@@ -183,7 +196,8 @@ export async function POST(request: Request) {
         }, model ${c.model}`,
       });
     } else {
-      const sorted = sortByKeywords(body);
+      const sorted = sortByKeywords(body, pending);
+      if (sorted.intent.bestGuess === "booking") asked = withPending(body, pending);
       language = sorted.language;
       answers = sorted;
       steps.push({
@@ -192,7 +206,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const decision = decide(body, answers);
+    const decision = decide(asked, answers, new Date(), !live);
     steps.push(...decision.checks);
 
     if (decision.flagged || !decision.facts || !decision.allowed) {
@@ -213,8 +227,12 @@ export async function POST(request: Request) {
         });
       }
       const failed = results.filter((r) => !r.passed);
-      if (failed.length === 0) reply = filled.text;
-      else handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
+      if (failed.length === 0) {
+        reply = filled.text;
+        const { ask, given } = decision.facts;
+        if (ask === "treatment") nextPending = { kind: "price" };
+        else if (ask) nextPending = { kind: "booking", ...given };
+      } else handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
     } else {
       // Claude gets two tries. If a check fails the first time, it is shown what was
       // wrong and rewrites once. A second failure goes to a person.
@@ -304,7 +322,7 @@ export async function POST(request: Request) {
   logOutcome(live, steps, reply === null ? handoverReason : null);
 
   if (reply === null) {
-    reply = holdingReply(language);
+    reply = holdingReply(language, handoverReason);
     steps.push({
       label: "Result: handed to a person",
       detail: `${handoverReason}. Sent the holding reply and added the conversation to the list.`,
@@ -316,5 +334,5 @@ export async function POST(request: Request) {
 
   steps.push({ label: "Result: reply sent", detail: "Every reply check passed" });
   steps.push({ label: "Sent reply", detail: `"${reply.replace(/\n/g, " / ")}"` });
-  return Response.json({ steps, reply, handover: null });
+  return Response.json({ steps, reply, handover: null, pending: nextPending });
 }

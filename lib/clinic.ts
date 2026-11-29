@@ -113,6 +113,10 @@ export type Facts = {
     clinicOpenThen: boolean;
     requestedTimeIsFree: boolean;
   };
+  /** A detail the customer left out: the reply asks for it instead of answering. */
+  ask?: "treatment" | "day" | "time" | "day and time";
+  /** What the customer already gave, kept for their next message. */
+  given?: { day?: Day; time?: number };
   /** Prices, days, times and hours are only ever typed by the code, through these. */
   placeholders: Placeholder[];
 };
@@ -327,6 +331,8 @@ export function decide(
   message: string,
   answers: { intent: Answer; wants_person: Answer },
   now: Date = new Date(),
+  /** Ask for a missing detail instead of handing over (the pre-written replies only). */
+  askBack = false,
 ): Decision {
   const checks: Check[] = [];
   const intent = answers.intent;
@@ -381,6 +387,15 @@ export function decide(
 
   if (intent.bestGuess === "price question") {
     const found = PRICE_LIST.filter((item) => item.keywords.test(message));
+    if (found.length === 0 && askBack) {
+      checks.push({ label: "Result: ask which treatment", detail: "No treatment was named" });
+      return {
+        checks,
+        flagged: false,
+        facts: { intent: "price question", ask: "treatment", placeholders: [] },
+        allowed: { prices: [], slots: [], hourTimes: [], days: [] },
+      };
+    }
     if (found.length === 0) {
       checks.push({
         label: "Check: treatment on the price list",
@@ -429,6 +444,21 @@ export function decide(
     }
     const day = findDay(message, now);
     const time = findTime(message);
+    if ((!day || !time) && askBack) {
+      const ask = !day && !time ? "day and time" : !day ? "day" : "time";
+      checks.push({ label: "Result: ask for the missing detail", detail: `Asking for the ${ask}` });
+      return {
+        checks,
+        flagged: false,
+        facts: {
+          intent: "booking",
+          ask,
+          given: { day: day?.day, time: time?.time },
+          placeholders: [],
+        },
+        allowed: { prices: [], slots: [], hourTimes: [], days: [] },
+      };
+    }
     if (!day || !time) {
       checks.push({
         label: "Check: requested time",
