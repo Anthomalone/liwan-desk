@@ -242,6 +242,15 @@ function hasSeveralOptions(text: string): boolean {
   return /\bor\b/i.test(text) || dayCount > 1 || timeCount > 1 || (timeCount === 1 && otherNumbers);
 }
 
+/** "12:99 pm" or "25:00": the looser patterns above would read part of it as a real time. */
+function hasImpossibleTime(text: string): boolean {
+  return [...text.matchAll(/(\d+)(?::(\d+))?\s*(am\b|pm\b)?/gi)].some(([, h, min, half]) => {
+    const hour = Number(h);
+    if (half ? hour < 1 || hour > 12 : hour > 23) return true;
+    return min !== undefined && (min.length !== 2 || Number(min) > 59);
+  });
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -402,6 +411,10 @@ export function decide(
     if (hasSeveralOptions(message)) {
       checks.push({ label: "Check: one day and one time", detail: "More than one option in the message" });
       return flag(checks, "More than one day or time asked for");
+    }
+    if (hasImpossibleTime(message)) {
+      checks.push({ label: "Check: a real clock time", detail: "The message has a time that does not exist" });
+      return flag(checks, "That is not a real clock time");
     }
     const day = findDay(message, now);
     const time = findTime(message);
