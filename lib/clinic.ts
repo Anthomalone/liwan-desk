@@ -258,6 +258,11 @@ function hasTimeOfDayWords(text: string): boolean {
   );
 }
 
+/** "Thursday, but 5pm doesn't work": the time mentioned may be one the customer ruled out. */
+function rulesSomethingOut(text: string): boolean {
+  return /\b(?:not|cannot|except|unless|but)\b|n['’]t\b/i.test(text);
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -431,6 +436,10 @@ export function decide(
     if (hasSeveralOptions(message)) {
       checks.push({ label: "Check: one day and one time", detail: "More than one option in the message" });
       return flag(checks, "More than one day or time asked for");
+    }
+    if (rulesSomethingOut(message)) {
+      checks.push({ label: "Check: nothing ruled out", detail: "The message says what does not suit" });
+      return flag(checks, "The message rules a day or time out");
     }
     if (hasImpossibleTime(message)) {
       checks.push({ label: "Check: a real clock time", detail: "The message has a time that does not exist" });
