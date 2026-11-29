@@ -30,6 +30,10 @@ const PAST_CHARGE =
 const FREE_DEAL = /\b(?:for|it|them|one) free\b|\bfree of charge\b|\b(?:how much|prices?|costs?)\b[\s\S]*\bfree\b/i;
 const CHANGE_EXISTING = /\b(?:can'?t|cannot|won'?t) (?:make|come|attend)\b|\b(?:my (?:appointment|booking)|do i have)\b/i;
 
+// Common topics the clinic data does not cover, in case the model misses one.
+const UNCOVERED =
+  /\b(?:parking|park|insurance|insured|location|located|address|where|discounts?|deals?|special offers?|insta(?:l|ll)ments?|payments?)\b|تأمين|موقع|عنوان|خصم|موقف/i;
+
 /** Why this message goes to a person without asking the model, or null. */
 export function guardReason(message: string): string | null {
   const text = message.replace(/[’]/g, "'");
@@ -40,6 +44,7 @@ export function guardReason(message: string): string | null {
   if (CHANGE_EXISTING.test(text)) return "About an existing appointment";
   if (PAST_CHARGE.test(text) || FREE_DEAL.test(text)) return "About a past charge or a free offer";
   if (PRICE.test(text) && ALSO_NEEDS_VISIT.test(text)) return "Price question plus a need to be seen";
+  if (UNCOVERED.test(text)) return "Asks about something the clinic data does not cover";
   if (OTHER_SCRIPT.test(text)) return "Not clearly English or Arabic";
   return null;
 }
