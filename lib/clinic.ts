@@ -231,6 +231,17 @@ function findTime(text: string): { time: number; how: string } | null {
   return null;
 }
 
+/** "Thursday 12pm or Wednesday 7pm": the parser above could pair the wrong day and time. */
+function hasSeveralOptions(text: string): boolean {
+  const days = [...DAY_WORDS.map(([pattern]) => pattern.source), "\\btoday\\b", "\\btomorrow\\b"];
+  const dayCount = text.match(new RegExp(days.join("|"), "gi"))?.length ?? 0;
+  const times =
+    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b\d{1,2}:\d{2}\b|\bnoon\b|(?:\b(?:at|around)|@)\s*\d{1,2}(?::\d{2})?(?:\s*(?:am|pm))?\b/gi;
+  const timeCount = text.match(times)?.length ?? 0;
+  const otherNumbers = /\d/.test(text.replace(times, " "));
+  return /\bor\b/i.test(text) || dayCount > 1 || timeCount > 1 || (timeCount === 1 && otherNumbers);
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -388,6 +399,10 @@ export function decide(
   }
 
   if (intent.bestGuess === "booking") {
+    if (hasSeveralOptions(message)) {
+      checks.push({ label: "Check: one day and one time", detail: "More than one option in the message" });
+      return flag(checks, "More than one day or time asked for");
+    }
     const day = findDay(message, now);
     const time = findTime(message);
     if (!day || !time) {
