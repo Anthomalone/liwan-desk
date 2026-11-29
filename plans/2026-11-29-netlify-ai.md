@@ -98,3 +98,21 @@ Eight points, none dismissed: credit pause covers the whole account (1); limit i
 - `AI_MODE=gateway` without Netlify's values: no model call.
 - Keyword mode sample set: unchanged.
 - Not checked: how real Claude reads these messages, Netlify's gateway, the rate limit, credits per message. All need the Netlify preview.
+
+## Codex review
+
+### Round 1: FINDINGS(8)
+
+1. Model may miss an extra question: Fixed in part (common uncovered topics caught in code); the rest is a limit of AI reading. Facts still come from code.
+2. Doubt about treatment with none named: Fixed.
+3. A ruled-out time offered: Fixed.
+4. Unsigned endpoint: Dismissed; public demo, no real WhatsApp, per-visitor limit.
+5. Panel repeats the message: Dismissed; showing the steps is the demo, logs hold no message text.
+6. "bad" counts as complaint: Dismissed; it errs towards a person.
+7. Log lacks each check result: Dismissed; decision and check names are enough for a demo.
+8. Limit forgets the treatment: Fixed.
+
+### Round 2: FINDINGS(9), awaiting the owner's decision on new points
+
+- New: "next month" booking answered from this week (4); the AI library could log messages if debug logging were switched on (7); limit can lag about 10 seconds (2); "I paid attention" handed over (8).
+- Repeats of dismissed or accepted points: 1, 3, 5, 6, 9.
