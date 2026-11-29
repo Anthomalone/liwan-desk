@@ -328,7 +328,7 @@ export function decide(
 
   if (intent.bestGuess === "opening hours") {
     checks.push({ label: "Check: opening hours", detail: HOURS_TEXT });
-    checks.push({ label: "Result: can answer from the hours", detail: "Claude writes the reply" });
+    checks.push({ label: "Result: can answer from the hours", detail: "A reply is written from these facts only" });
     return {
       checks,
       flagged: false,
@@ -369,7 +369,7 @@ export function decide(
       label: "Check: treatment on the price list",
       detail: `Found ${prices.map((p) => `${p.treatment}: ${p.price}`).join("; ")}`,
     });
-    checks.push({ label: "Result: can answer from the price list", detail: "Claude writes the reply" });
+    checks.push({ label: "Result: can answer from the price list", detail: "A reply is written from these facts only" });
     return {
       checks,
       flagged: false,
@@ -423,14 +423,14 @@ export function decide(
     let offered: Slot[];
     if (free) {
       offered = [wanted];
-      checks.push({ label: "Result: slot is free", detail: "Claude writes the reply" });
+      checks.push({ label: "Result: slot is free", detail: "A reply is written from these facts only" });
     } else {
       offered = nearestFree(wanted, 2);
       checks.push({
         label: "Check: two nearest free slots",
         detail: offered.map(slotText).join(" and "),
       });
-      checks.push({ label: "Result: offer the nearest free slots", detail: "Claude writes the reply" });
+      checks.push({ label: "Result: offer the nearest free slots", detail: "A reply is written from these facts only" });
     }
 
     return {
