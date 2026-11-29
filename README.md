@@ -6,7 +6,7 @@ Liwan Desk answers a dental clinic's routine WhatsApp questions (prices, opening
 
 *Left: the patient's WhatsApp chat (simulated). Right: messages handed to a person, and every step the agent took for each message. All data is made up.*
 
-> **Live demo:** not public yet (see "Status" below). I'm happy to walk through it live: [LinkedIn](https://www.linkedin.com/in/anthonymalon).
+> **Live demo:** [liwan-dental-demo.vercel.app](https://liwan-dental-demo.vercel.app) (no-AI version, made-up clinic data). Try a price question, a booking, or mention pain to see the hand-over. Questions: [LinkedIn](https://www.linkedin.com/in/anthonymalon).
 
 ## The problem
 
