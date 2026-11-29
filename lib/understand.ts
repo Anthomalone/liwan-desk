@@ -83,7 +83,12 @@ export async function understand(
   const started = performance.now();
   const ms = () => Math.round(performance.now() - started);
   try {
-    const client = new Anthropic({ ...settings, maxRetries: 0, timeout: TIMEOUT_MS });
+    const client = new Anthropic({
+      ...settings,
+      maxRetries: 0,
+      timeout: TIMEOUT_MS,
+      logLevel: "off", // debug logging would write the customer's message to the log
+    });
     const response = await client.messages.parse(
       {
         model: UNDERSTAND_MODEL,
