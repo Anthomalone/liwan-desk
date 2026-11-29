@@ -112,7 +112,14 @@ Eight points, none dismissed: credit pause covers the whole account (1); limit i
 7. Log lacks each check result: Dismissed; decision and check names are enough for a demo.
 8. Limit forgets the treatment: Fixed.
 
-### Round 2: FINDINGS(9), awaiting the owner's decision on new points
+### Round 2: FINDINGS(9)
 
-- New: "next month" booking answered from this week (4); the AI library could log messages if debug logging were switched on (7); limit can lag about 10 seconds (2); "I paid attention" handed over (8).
+- "next month" booking answered from this week (4): Fixed.
+- AI library could log messages with debug logging on (7): Fixed.
+- Limit can lag about 10 seconds (2), "I paid attention" handed over (8): Dismissed; accepted for a demo.
 - Repeats of dismissed or accepted points: 1, 3, 5, 6, 9.
+
+### Round 3 (last): FINDINGS(10), awaiting the owner's decision on new points
+
+- New: "5 a.m." read as 17:00 and "in May" read as this week (4); symptom reply promises a receptionist although nobody is notified in the demo (5); a timeout forgets the treatment (8).
+- Repeats of dismissed or accepted points: 1, 2, 3, 6, 7, 9, 10.
