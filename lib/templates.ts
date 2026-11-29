@@ -59,7 +59,6 @@ function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
   if (CHARGE_OR_DEAL.test(message) || OTHER_SCRIPT.test(message)) return "other";
-  if (PRICE.test(message) && ALSO_NEEDS_VISIT.test(message)) return "other";
   // Only opening hours are answered in Arabic, and not when English is mixed in.
   if (isArabic) {
     return !/[a-z]/i.test(message) && HOURS_AR.test(foldArabic(message)) ? "opening hours" : "other";
@@ -67,6 +66,7 @@ function sortIntent(message: string, isArabic: boolean): string {
   if (EMERGENCY.test(message) && (!PRICE.test(message) || NEEDS_HELP.test(message))) {
     return "emergency";
   }
+  if (PRICE.test(message) && ALSO_NEEDS_VISIT.test(message)) return "other";
   const matches = [
     PRICE.test(message) && "price question",
     HOURS.test(message) && "opening hours",

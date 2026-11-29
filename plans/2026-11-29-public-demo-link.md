@@ -99,7 +99,15 @@ Six points, none dismissed: known-word list instead of topic keywords (1), AI wo
 - Repeats of dismissed points: 1 (local development only), 4, 5, 6, 7 (as 6 and 7).
 - 8, log wording and results: Dismissed; decision and check names are enough for a demo.
 
-### Round 3 (last): FINDINGS(9), awaiting the owner's decision on new points
+### Round 3 (last): FINDINGS(9)
 
-- New: urgent request or unreadable characters (for example another script) beside a price question still get the price (1); "5 in the morning" read as 17:00 (2).
+- Urgent request or another script beside a price question still got the price (1): Fixed.
+- "5 in the morning" read as 17:00 (2): Fixed.
+- The round 3 fixes were checked with sample messages only; no fourth review.
 - Repeats of dismissed points: 3 (local development only), 4, 5 (as round 1 #4), 6, 7, 8, 9.
+
+After the review fixes (same day): `typecheck`, `lint`, `build` pass; the sample set, extended with each reported message, answers or hands over as expected. Setting `AI_MODE=live` on a production build was ignored. The browser screenshots predate the review fixes, which did not touch the page.
+
+## Ideas for later
+
+- Before live AI or real WhatsApp goes public: signature check, usage limits, request shape and size checks, schema check for Jev, stricter reply wording, doubt about "wants a person".
