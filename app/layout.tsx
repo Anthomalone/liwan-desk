@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Liwan Desk",
-  description: "Demo of a clinic WhatsApp assistant. Made-up data, no live AI.",
+  description: "Demo of a clinic WhatsApp assistant. Made-up data.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

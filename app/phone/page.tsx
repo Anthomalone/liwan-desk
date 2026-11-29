@@ -67,6 +67,8 @@ export default function PhonePage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
+  // The treatment just discussed, so "how much is it?" can be answered.
+  const topic = useRef<string[]>([]);
   const chatBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,13 +95,21 @@ export default function PhonePage() {
       const res = await fetch("/api/whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, topic: topic.current }),
       });
-      const data = await res.json();
+      // 429: the per-visitor limit (netlify/edge-functions/limit.ts). Its body is not JSON.
+      const data =
+        res.status === 429
+          ? {
+              reply: "That’s a lot of messages. Please wait a minute and try again.",
+              steps: [{ label: "Limit reached", detail: "Too many messages in one minute" }],
+            }
+          : await res.json();
+      topic.current = data.topic ?? [];
       steps = data.steps ?? [];
       reply = data.reply ?? null;
       handover = data.handover ?? null;
-      if (!res.ok) {
+      if (!res.ok && res.status !== 429) {
         steps = [...steps, { label: "Error", detail: `Server answered ${res.status}` }];
       }
     } catch {
@@ -140,9 +150,10 @@ export default function PhonePage() {
     <main className="flex min-h-screen flex-col bg-zinc-100 text-zinc-900 md:h-screen md:min-h-0 md:flex-row">
       <section className="flex min-w-0 flex-col items-center justify-center gap-3 p-3 md:min-h-0 md:flex-1 md:p-4">
         <p className="w-full max-w-[380px] rounded-lg bg-amber-100 px-3 py-2 text-xs text-amber-950">
-          <strong>Demo with made-up data, no live AI.</strong> Ask about prices, opening hours or a
-          booking time; anything else goes to a receptionist list that you can answer yourself.
-          Please don’t type real names, numbers or health details.
+          <strong>Demo with made-up data.</strong> Ask about prices, opening hours or a booking
+          time; anything else goes to a receptionist list that you can answer yourself. AI
+          (Anthropic, through Netlify) may read your message, so please don’t type real names,
+          numbers or health details.
         </p>
         <div className="flex h-[75svh] w-full max-w-[380px] flex-col md:h-[720px] md:min-h-0 md:shrink overflow-hidden rounded-[2rem] border-8 border-zinc-900 bg-[#efeae2] shadow-xl">
           <header className="flex items-center gap-3 bg-[#075e54] px-4 py-3 text-white">
