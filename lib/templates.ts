@@ -15,6 +15,8 @@ const COMPLAINT =
 const EMERGENCY = /\b(?:emergency|urgent)\b/i;
 // With any of these, "emergency" means help is needed, not a price list question.
 const NEEDS_HELP = /\b(?:urgent|need|today|tonight|now|tomorrow|i|i'm|me|my|come)\b/i;
+// "How much was my cleaning?" is about a past charge; "free" next to a price asks for a deal.
+const CHARGE_OR_DEAL = /\bfor free\b|\b(?:how much|prices?|costs?|fees?)\b[\s\S]*\b(?:my|free)\b|\b(?:my|free)\b[\s\S]*\b(?:how much|prices?|costs?|fees?)\b/i;
 // A question about a booking that already exists is for a person.
 const EXISTING = /\b(?:my (?:appointment|booking)|do i have)\b/i;
 
@@ -22,7 +24,7 @@ const EXISTING = /\b(?:my (?:appointment|booking)|do i have)\b/i;
 // A single unknown word ("insurance", "overcharged", "crown", "can't") means a person.
 const KNOWN = new Set(
   `hi hello hey good morning afternoon evening dear thanks thank you please pls
-  a an the is are am was be it this that there then so and or of for to in on at by around
+  a an the is are am be it this that there then so and or of for to in on at by around
   i me my we our your u do does can could may would will like want need get have make see
   what whats what's when which how much many any some time times day days today tomorrow week next
   price prices cost costs fee fees aed dirhams
@@ -52,6 +54,7 @@ function unknownWords(message: string): string[] {
 function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
+  if (CHARGE_OR_DEAL.test(message)) return "other";
   // Only opening hours are answered in Arabic, and not when English is mixed in.
   if (isArabic) {
     return !/[a-z]/i.test(message) && HOURS_AR.test(foldArabic(message)) ? "opening hours" : "other";
