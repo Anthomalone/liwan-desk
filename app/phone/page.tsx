@@ -101,6 +101,7 @@ export default function PhonePage() {
       const data =
         res.status === 429
           ? {
+              topic: topic.current, // the message was never read, so keep what we had
               reply: "That’s a lot of messages. Please wait a minute and try again.",
               steps: [{ label: "Limit reached", detail: "Too many messages in one minute" }],
             }
