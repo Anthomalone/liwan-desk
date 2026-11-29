@@ -21,6 +21,10 @@ A clinic's WhatsApp fills up with the same questions: how much is a cleaning, ar
 5. **Hand over with the reason.** Anything uncertain gets a polite holding reply and lands in the receptionist's list with the reason ("could not be sorted", "safety words", "check failed").
 6. **Show every step and its cost.** The right-hand panel lists each step for each message, including model calls with their cost, so the clinic can see what the agent did and what it cost.
 
+## The demo runs without AI
+
+To cost nothing, the demo replaces steps 1 and 3 with keyword rules and pre-written sentences (`lib/templates.ts`). The clinic rules, safety words, reply checks and hand-over are the same code. It understands fewer ways of asking than the AI version, and in Arabic it answers opening hours only. The AI version is switched on with `AI_MODE=live` and your own keys.
+
 ## Why it matters for a clinic
 
 - **Staff handle exceptions only:** routine questions are answered instantly, 24/7.
@@ -34,9 +38,9 @@ Next.js, TypeScript, Claude API (Anthropic), Jev (TypeSafe) classifier, zod vali
 
 ## Status
 
-- Working: WhatsApp simulator page (`/phone`), message sorting, clinic rules, checked Claude replies, hand-over list, step-by-step panel.
+- Working: WhatsApp simulator page (`/phone`), message sorting, clinic rules, checked replies (no-AI demo or Claude), hand-over list, step-by-step panel.
 - In progress: a locked-down database (Supabase) for patients, appointments and conversation history.
-- Not yet: connection to real WhatsApp. It stays off a public server until request signing, rate limits and spending caps are in place, so no one can misuse it or run up AI costs.
+- Not yet: connection to real WhatsApp. The AI version stays off public servers until request signing, rate limits and spending caps are in place, so no one can run up AI costs.
 
 ## Run it on your own machine
 
@@ -45,6 +49,6 @@ npm install
 npm run dev
 ```
 
-Then open `http://localhost:3000/phone` on the same computer. The API keys go in `.env.local` (see `.env.example`); they are never committed.
+Then open `http://localhost:3000/phone` on the same computer. No keys are needed for the no-AI demo. For the AI version, set `AI_MODE=live` and the API keys in `.env.local` (see `.env.example`); they are never committed.
 
 All patient names, numbers and messages in this project are made up.
