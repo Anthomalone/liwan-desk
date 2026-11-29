@@ -251,6 +251,13 @@ function hasImpossibleTime(text: string): boolean {
   });
 }
 
+/** "5 in the morning": the parser reads a bare 5 as 17:00, so a person checks these. */
+function hasTimeOfDayWords(text: string): boolean {
+  return /\b(?:morning|afternoon|evening|night|tonight)\b/i.test(
+    text.replace(/\bgood (?:morning|afternoon|evening)\b/gi, " "),
+  );
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -415,6 +422,10 @@ export function decide(
     if (hasImpossibleTime(message)) {
       checks.push({ label: "Check: a real clock time", detail: "The message has a time that does not exist" });
       return flag(checks, "That is not a real clock time");
+    }
+    if (hasTimeOfDayWords(message)) {
+      checks.push({ label: "Check: time of day in words", detail: "Morning, afternoon or evening is mentioned" });
+      return flag(checks, "A time of day given in words");
     }
     const day = findDay(message, now);
     const time = findTime(message);
