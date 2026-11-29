@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Liwan Desk: a WhatsApp agent for a clinic, with code in control
 
-## Getting Started
+Liwan Desk answers a dental clinic's routine WhatsApp questions (prices, opening hours, bookings) around the clock, in English or Arabic, and hands everything else to the receptionist with the reason. It is a concept built by [Anthony Malon](https://www.linkedin.com/in/anthonymalon) to show how AI can take routine work off front-desk staff **without letting the model decide anything that matters**.
 
-First, run the development server:
+![Liwan Desk demo: the patient's chat on the left, the receptionist's hand-over list and every step of the agent on the right](docs/images/liwan-desk-demo.png)
+
+*Left: the patient's WhatsApp chat (simulated). Right: messages handed to a person, and every step the agent took for each message. All data is made up.*
+
+> **Live demo:** not public yet (see "Status" below). I'm happy to walk through it live: [LinkedIn](https://www.linkedin.com/in/anthonymalon).
+
+## The problem
+
+A clinic's WhatsApp fills up with the same questions: how much is a cleaning, are you open on Friday, can I come tomorrow at 5. Staff answer them by hand between patients, replies come late, and bookings are lost. A chatbot that "makes things up" is not acceptable in healthcare: a wrong price or a promised slot that doesn't exist is worse than no answer.
+
+## How it works
+
+1. **Sort the message.** A classifier (Jev, with Claude as a fallback) decides what the patient is asking: a price, opening hours, a booking, or something else. Low confidence means "not sure", and "not sure" goes to a person.
+2. **Apply the clinic's rules in code.** Prices, opening hours and free slots live in plain code (`lib/clinic.ts`), not in a prompt. Code checks whether the treatment is on the price list and whether the clinic is open at the requested time. Safety words (pain, bleeding, emergency) always go to a person.
+3. **Let Claude write, not decide.** Claude writes a short, warm reply using placeholders such as `[PRICE_1]`. Only the code fills in prices, days and times, so the model can't invent a number.
+4. **Check every reply before it's sent.** Code checks the reply's words and numbers (`lib/replycheck.ts`). If a check fails, Claude gets one more try; a second failure goes to a person.
+5. **Hand over with the reason.** Anything uncertain gets a polite holding reply and lands in the receptionist's list with the reason ("could not be sorted", "safety words", "check failed").
+6. **Show every step and its cost.** The right-hand panel lists each step for each message, including model calls with their cost, so the clinic can see what the agent did and what it cost.
+
+## Why it matters for a clinic
+
+- **Staff handle exceptions only:** routine questions are answered instantly, 24/7.
+- **No invented facts:** prices, hours and slots always come from the clinic's own data.
+- **Safe by default:** when in doubt, a person decides.
+- **Cost you can see:** every message's AI cost is logged.
+
+## Built with
+
+Next.js, TypeScript, Claude API (Anthropic), Jev (TypeSafe) classifier, zod validation, GitHub Actions checks. Times are handled in the Asia/Dubai time zone; Arabic digits and spellings are normalised before checks.
+
+## Status
+
+- Working: WhatsApp simulator page (`/phone`), message sorting, clinic rules, checked Claude replies, hand-over list, step-by-step panel.
+- In progress: a locked-down database (Supabase) for patients, appointments and conversation history.
+- Not yet: connection to real WhatsApp. It stays off a public server until request signing, rate limits and spending caps are in place, so no one can misuse it or run up AI costs.
+
+## Run it on your own machine
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Then open `http://localhost:3000/phone` on the same computer. The API keys go in `.env.local` (see `.env.example`); they are never committed.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+All patient names, numbers and messages in this project are made up.
