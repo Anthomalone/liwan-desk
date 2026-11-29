@@ -119,7 +119,7 @@ export async function understand(
       handover = "May name a treatment that is not on the price list";
     } else if (yesOrDoubt(a.asks_other)) {
       handover = "May ask something the clinic data does not cover";
-    } else if (a.treatments.names.length > 0 && a.treatments.confidence < MIN_CONFIDENCE) {
+    } else if (a.treatments.confidence < MIN_CONFIDENCE) {
       handover = "Not sure which treatment is meant";
     }
 
