@@ -306,7 +306,7 @@ const CHANGE_EN =
   /\b(?:cancel(?:l?ing|led)?|re-?schedul(?:e|ing|ed)|postpone|change (?:my|the|our) (?:appointment|booking|time|slot|date)|move (?:my|the|our) (?:appointment|booking))\b/i;
 const CHANGE_AR = arabicWords(["إلغاء", "ألغي", "الغي", "تأجيل", "تغيير الموعد", "تعديل الموعد", "غير موعدي"]);
 
-function safetyReason(message: string): { reason: string; found: string } | null {
+export function safetyReason(message: string): { reason: string; found: string } | null {
   const folded = foldArabic(message);
   const hit = (en: RegExp, ar: RegExp) => message.match(en)?.[0] ?? folded.match(ar)?.[0] ?? null;
 
@@ -327,6 +327,8 @@ export function decide(
   message: string,
   answers: { intent: Answer; wants_person: Answer },
   now: Date = new Date(),
+  /** Price-list names the AI read from the message. Without it, keywords find them. */
+  named?: string[],
 ): Decision {
   const checks: Check[] = [];
   const intent = answers.intent;
@@ -380,7 +382,18 @@ export function decide(
   }
 
   if (intent.bestGuess === "price question") {
-    const found = PRICE_LIST.filter((item) => item.keywords.test(message));
+    const found = PRICE_LIST.filter((item) =>
+      named ? named.includes(item.name) : item.keywords.test(message),
+    );
+    if (found.length === 0 && named) {
+      checks.push({ label: "Result: ask which treatment", detail: "No treatment was named" });
+      return {
+        checks,
+        flagged: false,
+        facts: { intent: "price question", treatments: [], placeholders: [] },
+        allowed: { prices: [], slots: [], hourTimes: [], days: [] },
+      };
+    }
     if (found.length === 0) {
       checks.push({
         label: "Check: treatment on the price list",

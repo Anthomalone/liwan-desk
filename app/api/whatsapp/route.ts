@@ -1,6 +1,7 @@
 // The agent's front door. Receives WhatsApp Cloud API webhook payloads.
 //
-// 1. The message is sorted: by keywords (lib/templates.ts), or by Jev when AI_MODE=live.
+// 1. The message is sorted: by keywords (lib/templates.ts); by Claude through Netlify's
+//    AI Gateway when AI_MODE=gateway (lib/understand.ts); or by Jev when AI_MODE=live.
 // 2. The clinic rules check the facts (lib/clinic.ts).
 // 3. A reply is written from those facts only: a pre-written sentence, or Claude when live.
 // 4. Code checks the reply (lib/replycheck.ts). Only a reply that passes is sent.
@@ -8,7 +9,7 @@
 //
 // Every step is returned so the panel can show it.
 
-import { decide } from "@/lib/clinic";
+import { PRICE_LIST, decide } from "@/lib/clinic";
 import {
   ANSWER_ROWS,
   ClassifyError,
@@ -17,7 +18,8 @@ import {
 } from "@/lib/jev";
 import { type RetryNote, ReplyError, holdingReply, usageOf, writeReply } from "@/lib/reply";
 import { checkReply, fillPlaceholders } from "@/lib/replycheck";
-import { sortByKeywords, writeTemplate } from "@/lib/templates";
+import { guardReason, sortByKeywords, writeTemplate } from "@/lib/templates";
+import { UNDERSTAND_MODEL, gatewaySettings, understand } from "@/lib/understand";
 
 type Step = { label: string; detail: string; tone?: "flag" };
 
@@ -30,6 +32,8 @@ type IncomingText = {
 };
 
 type WebhookPayload = {
+  /** Sent by the demo page only: the treatment just discussed, for follow-up questions. */
+  topic?: unknown;
   entry?: {
     changes?: { value?: { messages?: IncomingText[]; statuses?: unknown[] } }[];
   }[];
@@ -45,11 +49,11 @@ const MAX_BODY_CHARS = 20_000; // the whole webhook
 const MAX_MESSAGE_CHARS = 1_000; // one customer message
 
 // One line per message: how it ended and which checks ran. Never any message text.
-function logOutcome(live: boolean, steps: Step[], handoverReason: string | null) {
+function logOutcome(mode: string, steps: Step[], handoverReason: string | null) {
   // Labels only: they are fixed wording. Step details can quote the message.
   const checks = steps.map((s) => s.label).filter((l) => /^(Check:|Result:|Reply check )/.test(l));
   console.log(
-    `[outcome] mode=${live ? "live" : "templates"} ` +
+    `[outcome] mode=${mode} ` +
       `result=${handoverReason ? "handed over" : "reply sent"} ` +
       `reason=${JSON.stringify(handoverReason ?? "")} checks=${JSON.stringify(checks)}`,
   );
@@ -59,6 +63,8 @@ export async function POST(request: Request) {
   // Live AI costs money and has no usage limits: it must be switched on on purpose,
   // and it never runs in a published (production) build, whatever the settings say.
   const live = process.env.AI_MODE === "live" && process.env.NODE_ENV !== "production";
+  const gateway = gatewaySettings();
+  const mode = live ? "live" : gateway ? "gateway" : "templates";
   const steps: Step[] = [];
 
   const raw = await request.text();
@@ -129,7 +135,7 @@ export async function POST(request: Request) {
 
   if (body.length > MAX_MESSAGE_CHARS) {
     // No model is called for a message this long: a person reads it.
-    logOutcome(live, steps, "Message too long");
+    logOutcome(mode, steps, "Message too long");
     const holding = holdingReply("english");
     steps.push({
       label: "Read text",
@@ -154,8 +160,15 @@ export async function POST(request: Request) {
   let handoverReason: string | null = null;
   let reply: string | null = null;
 
+  // Only names on the price list are accepted back from the page.
+  const remembered = Array.isArray(payload.topic)
+    ? PRICE_LIST.map((i) => i.name).filter((n) => (payload.topic as unknown[]).includes(n))
+    : [];
+  let topic: string[] = [];
+
   try {
-    let answers: Parameters<typeof decide>[1];
+    let answers: Parameters<typeof decide>[1] | null = null;
+    let named: string[] | undefined;
     if (live) {
       const c = await classifyMessage(body);
       answers = c.answers;
@@ -182,6 +195,48 @@ export async function POST(request: Request) {
           c.inputTokens !== null ? `, ${c.inputTokens} input tokens` : ""
         }, model ${c.model}`,
       });
+    } else if (gateway) {
+      if (/[\u0600-\u06ff]/.test(body)) language = "arabic";
+      const guard = guardReason(body);
+      steps.push({
+        label: "Check: code guards before any AI",
+        detail: guard ? `${guard}, so no model was called` : "Nothing found",
+        tone: guard ? "flag" : undefined,
+      });
+      if (guard) {
+        handoverReason = guard;
+      } else {
+        const u = await understand(body, gateway);
+        if (u.status === "ok") {
+          language = u.language;
+          steps.push({
+            label: `Claude read the message: ${u.intent.label}`,
+            detail:
+              `${u.ms} ms, model ${UNDERSTAND_MODEL}, confidence ${u.intent.confidence.toFixed(2)}. ` +
+              `Treatments named: ${u.treatments.join(", ") || "none"}. Claude writes no reply.`,
+          });
+          handoverReason = u.handover;
+          if (!handoverReason && language === "arabic" && u.intent.bestGuess === "booking") {
+            handoverReason = "Arabic booking requests go to a person";
+          }
+          if (!handoverReason) {
+            answers = u;
+            named = u.treatments.length > 0 ? u.treatments : remembered;
+          }
+        } else if (u.status === "unavailable") {
+          steps.push({
+            label: "AI not available, used keywords instead",
+            detail: u.detail,
+            tone: "flag",
+          });
+          const sorted = sortByKeywords(body);
+          language = sorted.language;
+          answers = sorted;
+        } else {
+          steps.push({ label: "Claude's answer was not usable", detail: u.detail, tone: "flag" });
+          handoverReason = "The message could not be sorted";
+        }
+      }
     } else {
       const sorted = sortByKeywords(body);
       language = sorted.language;
@@ -192,7 +247,9 @@ export async function POST(request: Request) {
       });
     }
 
-    const decision = decide(body, answers);
+    const decision = answers
+      ? decide(body, answers, new Date(), named)
+      : { checks: [], flagged: true, reason: handoverReason ?? undefined, facts: undefined, allowed: undefined };
     steps.push(...decision.checks);
 
     if (decision.flagged || !decision.facts || !decision.allowed) {
@@ -213,8 +270,10 @@ export async function POST(request: Request) {
         });
       }
       const failed = results.filter((r) => !r.passed);
-      if (failed.length === 0) reply = filled.text;
-      else handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
+      if (failed.length === 0) {
+        reply = filled.text;
+        if (decision.facts.intent === "price question") topic = decision.facts.treatments ?? [];
+      } else handoverReason = `Reply check failed: ${failed.map((f) => f.name).join("; ")}`;
     } else {
       // Claude gets two tries. If a check fails the first time, it is shown what was
       // wrong and rewrites once. A second failure goes to a person.
@@ -301,20 +360,20 @@ export async function POST(request: Request) {
     handoverReason = "The message could not be sorted";
   }
 
-  logOutcome(live, steps, reply === null ? handoverReason : null);
+  logOutcome(mode, steps, reply === null ? handoverReason : null);
 
   if (reply === null) {
-    reply = holdingReply(language);
+    reply = holdingReply(language, handoverReason);
     steps.push({
       label: "Result: handed to a person",
       detail: `${handoverReason}. Sent the holding reply and added the conversation to the list.`,
       tone: "flag",
     });
     steps.push({ label: "Sent reply", detail: `"${reply}"` });
-    return Response.json({ steps, reply, handover: { reason: handoverReason } });
+    return Response.json({ steps, reply, handover: { reason: handoverReason }, topic: [] });
   }
 
   steps.push({ label: "Result: reply sent", detail: "Every reply check passed" });
   steps.push({ label: "Sent reply", detail: `"${reply.replace(/\n/g, " / ")}"` });
-  return Response.json({ steps, reply, handover: null });
+  return Response.json({ steps, reply, handover: null, topic });
 }

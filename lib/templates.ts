@@ -4,7 +4,7 @@
 //
 // Keywords understand far less than a model, so any doubt goes to a person.
 
-import { foldArabic, type Facts } from "./clinic";
+import { PRICE_LIST, foldArabic, safetyReason, type Facts } from "./clinic";
 import type { Answer } from "./jev";
 
 const PRICE = /\b(?:how much|prices?|costs?|fees?)\b/i;
@@ -23,6 +23,34 @@ const ALSO_NEEDS_VISIT = /\b(?:today|tonight|now|urgent|(?:see|visit) (?:a |the 
 const OTHER_SCRIPT = /(?![a-z\u0621-\u064a])\p{L}/iu;
 // A question about a booking that already exists is for a person.
 const EXISTING = /\b(?:my (?:appointment|booking)|do i have)\b/i;
+
+// In AI mode these code guards run before any model call, and win over it.
+const PAST_CHARGE =
+  /\b(?:charged|paid|bill|invoice|receipt)\b|\b(?:how much|prices?|costs?)\b[\s\S]*\b(?:was|were|did)\b|\b(?:was|were|did)\b[\s\S]*\b(?:how much|prices?|costs?)\b/i;
+const FREE_DEAL = /\b(?:for|it|them|one) free\b|\bfree of charge\b|\b(?:how much|prices?|costs?)\b[\s\S]*\bfree\b/i;
+const CHANGE_EXISTING = /\b(?:can'?t|cannot|won'?t) (?:make|come|attend)\b|\b(?:my (?:appointment|booking)|do i have)\b/i;
+
+/** Why this message goes to a person without asking the model, or null. */
+export function guardReason(message: string): string | null {
+  const text = message.replace(/[’]/g, "'");
+  const safety = safetyReason(text);
+  if (safety) return safety.reason;
+  if (COMPLAINT.test(text)) return "Complaint";
+  if (EMERGENCY.test(text) && (!PRICE.test(text) || NEEDS_HELP.test(text))) return "Emergency";
+  if (CHANGE_EXISTING.test(text)) return "About an existing appointment";
+  if (PAST_CHARGE.test(text) || FREE_DEAL.test(text)) return "About a past charge or a free offer";
+  if (PRICE.test(text) && ALSO_NEEDS_VISIT.test(text)) return "Price question plus a need to be seen";
+  if (OTHER_SCRIPT.test(text)) return "Not clearly English or Arabic";
+  return null;
+}
+
+const NAMES_AR: Record<string, string> = {
+  "Check-up and cleaning": "الفحص والتنظيف",
+  Filling: "الحشوة",
+  Whitening: "تبييض الأسنان",
+  "Root canal": "علاج العصب",
+  "Emergency visit": "زيارة الطوارئ",
+};
 
 // Every word of an answerable message must be on this list (or be a number or time).
 // A single unknown word ("insurance", "overcharged", "crown", "can't") means a person.
@@ -95,6 +123,7 @@ export function sortByKeywords(message: string) {
 
 /** A pre-written draft. Like Claude's drafts, it holds placeholders, never facts. */
 export function writeTemplate(facts: Facts, language: string): string {
+  const arabicReply = language === "arabic";
   const tokens = facts.placeholders.map((p) => p.token);
 
   if (facts.intent === "opening hours") {
@@ -102,8 +131,16 @@ export function writeTemplate(facts: Facts, language: string): string {
   }
 
   if (facts.intent === "price question") {
-    const lines = (facts.treatments ?? []).map((name, i) => `${name}: [PRICE_${i + 1}].`);
-    return `Thanks for asking. ${lines.join(" ")}`;
+    const treatments = facts.treatments ?? [];
+    const name = (n: string) => (arabicReply ? NAMES_AR[n] : n);
+    if (treatments.length === 0) {
+      const all = PRICE_LIST.map((item) => name(item.name));
+      return arabicReply
+        ? `أي علاج تقصد؟ لدينا أسعار: ${all.join("، ")}.`
+        : `Which treatment do you mean? We have prices for: ${all.join(", ")}.`;
+    }
+    const lines = treatments.map((n, i) => `${name(n)}: [PRICE_${i + 1}].`);
+    return `${arabicReply ? "شكرًا لسؤالك." : "Thanks for asking."} ${lines.join(" ")}`;
   }
 
   const slots = [1, 2]

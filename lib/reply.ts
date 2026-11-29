@@ -154,7 +154,14 @@ const HOLDING: Record<string, string> = {
   arabic: "شكرًا لك، لقد أحلت رسالتك إلى موظفة الاستقبال وستتواصل معك قريبًا.",
 };
 
+const SORRY: Record<string, string> = {
+  english: "Sorry to hear that. I have passed this to our receptionist, who will reply shortly.",
+  arabic: "نأسف لسماع ذلك. لقد أحلت رسالتك إلى موظفة الاستقبال وستتواصل معك قريبًا.",
+};
+
 /** The fixed reply when a person takes over. Arabic if the customer wrote in Arabic. */
-export function holdingReply(language: string): string {
-  return HOLDING[language] ?? HOLDING.english;
+export function holdingReply(language: string, reason?: string | null): string {
+  const hurting = reason === "Symptom words in the message" || reason === "Emergency";
+  const set = hurting ? SORRY : HOLDING;
+  return set[language] ?? set.english;
 }
