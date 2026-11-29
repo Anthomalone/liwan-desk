@@ -17,6 +17,10 @@ const EMERGENCY = /\b(?:emergency|urgent)\b/i;
 const NEEDS_HELP = /\b(?:urgent|need|today|tonight|now|tomorrow|i|i'm|me|my|come)\b/i;
 // "How much was my cleaning?" is about a past charge; "free" next to a price asks for a deal.
 const CHARGE_OR_DEAL = /\bfor free\b|\b(?:how much|prices?|costs?|fees?)\b[\s\S]*\b(?:my|free)\b|\b(?:my|free)\b[\s\S]*\b(?:how much|prices?|costs?|fees?)\b/i;
+// Next to a price question, these mean the customer also wants to be seen soon.
+const ALSO_NEEDS_VISIT = /\b(?:today|tonight|now|urgent|(?:see|visit) (?:a |the )?dentist)\b/i;
+// A letter that is neither English nor Arabic would be skipped by the word check.
+const OTHER_SCRIPT = /(?![a-z\u0621-\u064a])\p{L}/iu;
 // A question about a booking that already exists is for a person.
 const EXISTING = /\b(?:my (?:appointment|booking)|do i have)\b/i;
 
@@ -54,7 +58,8 @@ function unknownWords(message: string): string[] {
 function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
-  if (CHARGE_OR_DEAL.test(message)) return "other";
+  if (CHARGE_OR_DEAL.test(message) || OTHER_SCRIPT.test(message)) return "other";
+  if (PRICE.test(message) && ALSO_NEEDS_VISIT.test(message)) return "other";
   // Only opening hours are answered in Arabic, and not when English is mixed in.
   if (isArabic) {
     return !/[a-z]/i.test(message) && HOURS_AR.test(foldArabic(message)) ? "opening hours" : "other";
