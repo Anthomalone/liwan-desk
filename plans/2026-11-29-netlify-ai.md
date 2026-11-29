@@ -85,3 +85,16 @@ Claude-written replies online, a database, real WhatsApp, new topics (insurance,
 ## Plan check
 
 Eight points, none dismissed: credit pause covers the whole account (1); limit is now a build step required before opening (2); unlisted treatment field and memory rules (3); code guards kept in AI mode (4); invalid answer versus failed call (5); languages and Arabic sentences (6); guards run before the model (7); gateway values named and proof on preview (8).
+
+## Changes from the plan
+
+- The library gets `NETLIFY_AI_GATEWAY_KEY` with `ANTHROPIC_BASE_URL`: Netlify documents no path for `NETLIFY_AI_GATEWAY_URL` with this library. The owner's own key is still never sent.
+- Booking checks (several options, impossible time, time in words) run after reading, because they only apply to bookings. Safety words and the other guards run before any model call.
+
+## Verification (2026-11-29, production build on this computer, stand-in AI service)
+
+- `typecheck`, `lint`, `build`: pass.
+- With a stand-in that returns chosen fields: typo price, follow-up, cleaning, braces, parking plus price, symptom, existing appointment, past charge, free, person, cancel, two times, free slot, hours, Arabic price and follow-up, Arabic booking, French, garbage answer, refusal behaved as planned. Slow and failing calls used keywords.
+- `AI_MODE=gateway` without Netlify's values: no model call.
+- Keyword mode sample set: unchanged.
+- Not checked: how real Claude reads these messages, Netlify's gateway, the rate limit, credits per message. All need the Netlify preview.
