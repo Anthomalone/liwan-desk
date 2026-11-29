@@ -92,8 +92,14 @@ Six points, none dismissed: known-word list instead of topic keywords (1), AI wo
 8. Log missed clinic checks: Fixed.
 9. Panel repeats the message and a made-up number: Dismissed; showing the steps is the demo, and logs hold no message text.
 
-### Round 2: FINDINGS(8), awaiting the owner's decision on new points
+### Round 2: FINDINGS(8)
 
-- New: past charge or request for a deal answered with a price (2); impossible time such as 12:99 read as 12:00 (3).
+- Past charge or request for a deal answered with a price (2): Fixed.
+- Impossible time such as 12:99 read as 12:00 (3): Fixed.
 - Repeats of dismissed points: 1 (local development only), 4, 5, 6, 7 (as 6 and 7).
-- 8, log wording and results: not yet decided.
+- 8, log wording and results: Dismissed; decision and check names are enough for a demo.
+
+### Round 3 (last): FINDINGS(9), awaiting the owner's decision on new points
+
+- New: urgent request or unreadable characters (for example another script) beside a price question still get the price (1); "5 in the morning" read as 17:00 (2).
+- Repeats of dismissed points: 3 (local development only), 4, 5 (as round 1 #4), 6, 7, 8, 9.
