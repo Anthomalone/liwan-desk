@@ -263,6 +263,13 @@ function rulesSomethingOut(text: string): boolean {
   return /\b(?:not|cannot|except|unless|but)\b|n['’]t\b/i.test(text);
 }
 
+/** "next month", "the 14th": the sample slots only cover the coming week. */
+function asksBeyondThisWeek(text: string): boolean {
+  return /\b(?:next|following|month|weeks|january|february|march|april|june|july|august|september|october|november|december|\d{1,2}(?:st|nd|rd|th))\b|\d{1,2}\/\d{1,2}/i.test(
+    text,
+  );
+}
+
 const weekMinute = (s: Slot) => DAYS.indexOf(s.day) * 1440 + s.time;
 
 function nearestFree(wanted: Slot, count: number): Slot[] {
@@ -436,6 +443,10 @@ export function decide(
     if (hasSeveralOptions(message)) {
       checks.push({ label: "Check: one day and one time", detail: "More than one option in the message" });
       return flag(checks, "More than one day or time asked for");
+    }
+    if (asksBeyondThisWeek(message)) {
+      checks.push({ label: "Check: within this week", detail: "A later week, month or date is mentioned" });
+      return flag(checks, "A date the sample calendar does not cover");
     }
     if (rulesSomethingOut(message)) {
       checks.push({ label: "Check: nothing ruled out", detail: "The message says what does not suit" });
