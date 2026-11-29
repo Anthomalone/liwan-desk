@@ -23,7 +23,7 @@ A clinic's WhatsApp fills up with the same questions: how much is a cleaning, ar
 
 ## The demo runs without AI
 
-To cost nothing, the demo replaces steps 1 and 3 with keyword rules and pre-written sentences (`lib/templates.ts`). The clinic rules, safety words, reply checks and hand-over are the same code. It understands fewer ways of asking than the AI version, and in Arabic it answers opening hours only. The AI version is switched on with `AI_MODE=live` and your own keys.
+To cost nothing, the demo replaces steps 1 and 3 with keyword rules and pre-written sentences (`lib/templates.ts`). The clinic rules, safety words, reply checks and hand-over are the same code. It understands fewer ways of asking than the AI version, and in Arabic it answers opening hours only. The AI version is switched on with `AI_MODE=live` and your own keys, on your own computer only (`npm run dev`).
 
 ## Why it matters for a clinic
 

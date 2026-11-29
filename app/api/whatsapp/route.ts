@@ -57,8 +57,9 @@ function logOutcome(live: boolean, steps: Step[], handoverReason: string | null)
 }
 
 export async function POST(request: Request) {
-  // Live AI costs money and has no usage limits, so it must be switched on on purpose.
-  const live = process.env.AI_MODE === "live";
+  // Live AI costs money and has no usage limits: it must be switched on on purpose,
+  // and it never runs in a published (production) build, whatever the settings say.
+  const live = process.env.AI_MODE === "live" && process.env.NODE_ENV !== "production";
   const steps: Step[] = [];
 
   const raw = await request.text();
