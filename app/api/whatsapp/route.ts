@@ -46,9 +46,8 @@ const MAX_MESSAGE_CHARS = 1_000; // one customer message
 
 // One line per message: how it ended and which checks ran. Never any message text.
 function logOutcome(live: boolean, steps: Step[], handoverReason: string | null) {
-  const checks = steps
-    .filter((s) => s.label.startsWith("Reply check "))
-    .map((s) => s.label.replace("Reply check ", ""));
+  // Labels only: they are fixed wording. Step details can quote the message.
+  const checks = steps.map((s) => s.label).filter((l) => /^(Check:|Result:|Reply check )/.test(l));
   console.log(
     `[outcome] mode=${live ? "live" : "templates"} ` +
       `result=${handoverReason ? "handed over" : "reply sent"} ` +
