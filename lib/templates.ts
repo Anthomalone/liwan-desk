@@ -13,6 +13,8 @@ const BOOKING = /\b(?:book|booking|appointment|slot|available|come in|are you fr
 const COMPLAINT =
   /\b(?:complain\w*|unhappy|disappointed|terrible|awful|rude|worst|bad|waited|refund|overcharged|angry)\b/i;
 const EMERGENCY = /\b(?:emergency|urgent)\b/i;
+// With any of these, "emergency" means help is needed, not a price list question.
+const NEEDS_HELP = /\b(?:urgent|need|today|tonight|now|tomorrow|i|i'm|me|my|come)\b/i;
 // A question about a booking that already exists is for a person.
 const EXISTING = /\b(?:my (?:appointment|booking)|do i have)\b/i;
 
@@ -54,7 +56,9 @@ function sortIntent(message: string, isArabic: boolean): string {
   if (isArabic) {
     return !/[a-z]/i.test(message) && HOURS_AR.test(foldArabic(message)) ? "opening hours" : "other";
   }
-  if (EMERGENCY.test(message) && !PRICE.test(message)) return "emergency";
+  if (EMERGENCY.test(message) && (!PRICE.test(message) || NEEDS_HELP.test(message))) {
+    return "emergency";
+  }
   const matches = [
     PRICE.test(message) && "price question",
     HOURS.test(message) && "opening hours",
