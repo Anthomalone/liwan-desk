@@ -111,3 +111,26 @@ After the review fixes (same day): `typecheck`, `lint`, `build` pass; the sample
 ## Ideas for later
 
 - Before live AI or real WhatsApp goes public: signature check, usage limits, request shape and size checks, schema check for Jev, stricter reply wording, doubt about "wants a person".
+
+## Follow-up fix: ask for missing details (2026-12-05)
+
+"how much?" and "booking time?" now ask for the treatment, day or time; a short answer is understood; "operation" and similar words are known; every hand-over says nobody is notified in the demo.
+
+### Codex review, round 1: FINDINGS(7)
+
+1. Follow-up overriding a safety guard: Fixed.
+2. Hand-overs promising a receptionist; "I need urgent help" not urgent: Fixed.
+3. Bare "12" asked again forever: Fixed.
+4. Faked follow-up state: Dismissed; reveals only made-up prices.
+5. Log lacks check results: Dismissed; enough for a demo.
+6. Malformed request causes an error: Dismissed; the page never sends one.
+7. Unsigned endpoint: Dismissed; no live AI or keys on the public site.
+
+### Codex review, round 2: FINDINGS(4)
+
+1. "Is whitening free?" after "how much?" gave the price: Fixed.
+2. Unsigned endpoint: Dismissed, as round 1 #7.
+3. "12 please" asked again: Fixed.
+4. Log lacks check results: Dismissed, as round 1 #5.
+
+Checked with 28 conversations on a production build; the round 2 fixes were not reviewed again.

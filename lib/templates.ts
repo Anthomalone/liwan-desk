@@ -4,7 +4,7 @@
 //
 // Keywords understand far less than a model, so any doubt goes to a person.
 
-import { foldArabic, type Facts } from "./clinic";
+import { DAYS, DAY_WORDS, PRICE_LIST, foldArabic, type Day, type Facts } from "./clinic";
 import type { Answer } from "./jev";
 
 const PRICE = /\b(?:how much|prices?|costs?|fees?)\b/i;
@@ -37,7 +37,7 @@ const KNOWN = new Set(
   check checkup checkups check-up check-ups up cleaning cleanings clean scale polish polishing exam teeth tooth
   filling fillings cavity cavities whitening bleaching root canal canals root-canal emergency
   sat saturday sun sunday mon monday tue tues tuesday wed wednesday thu thur thurs thursday fri friday
-  am pm noon`.split(/\s+/),
+  am pm noon operation procedure treatment session service yes ok okay`.split(/\s+/),
 );
 
 const arabicSet = (words: string) => new Set(foldArabic(words).split(/\s+/));
@@ -55,8 +55,24 @@ function unknownWords(message: string): string[] {
     .filter((w) => w && !KNOWN.has(w) && !KNOWN_AR.has(w));
 }
 
+/** A guard that must send the message to a person, even as an answer to a question. */
+function guarded(message: string): boolean {
+  return (
+    COMPLAINT.test(message) ||
+    EMERGENCY.test(message) ||
+    EXISTING.test(message) ||
+    CHARGE_OR_DEAL.test(message) ||
+    OTHER_SCRIPT.test(message) ||
+    (PRICE.test(message) && ALSO_NEEDS_VISIT.test(message))
+  );
+}
+
 function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
+  // Before the word list, so "I need urgent help" is not treated as merely unfamiliar.
+  if (EMERGENCY.test(message) && (!PRICE.test(message) || NEEDS_HELP.test(message))) {
+    return "emergency";
+  }
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
   if (CHARGE_OR_DEAL.test(message) || OTHER_SCRIPT.test(message)) return "other";
   // Only opening hours are answered in Arabic, and not when English is mixed in.
@@ -83,11 +99,61 @@ const answer = (label: string): Answer => ({
   notSure: label === "not sure",
 });
 
-export function sortByKeywords(message: string) {
+/** What the assistant asked for last. The page sends it back with the next message. */
+export type Pending = { kind: "price" } | { kind: "booking"; day?: Day; time?: number };
+
+/** The page's value is not trusted: only a known kind, day and time of day get through. */
+export function readPending(value: unknown): Pending | null {
+  const v = value as { kind?: unknown; day?: unknown; time?: unknown } | null;
+  if (v?.kind === "price") return { kind: "price" };
+  if (v?.kind !== "booking") return null;
+  const day = DAYS.find((d) => d === v.day);
+  const time =
+    typeof v.time === "number" && Number.isInteger(v.time) && v.time >= 0 && v.time < 1440
+      ? v.time
+      : undefined;
+  return { kind: "booking", day, time };
+}
+
+const DAY_SAID = /\btoday\b|\btomorrow\b/i;
+const TIME_SAID = /\d|\bnoon\b/i;
+
+/** The message plus whatever the customer had already given, for the clinic rules to read. */
+export function withPending(message: string, pending: Pending | null): string {
+  if (pending?.kind !== "booking") return message;
+  // A bare "12" answering "What time?" is read like "at 12" (1 to 8 as the afternoon).
+  const bare = message.match(/^\s*(?:at\s*)?(\d{1,2})\s*(?:please|pls|thanks|thank you)?\s*[.!?]?\s*$/i);
+  const parts = [bare ? `at ${bare[1]}` : message];
+  const hasDay = DAY_SAID.test(message) || DAY_WORDS.some(([p]) => p.test(message));
+  if (pending.day && !hasDay) parts.push(pending.day);
+  if (pending.time !== undefined && !TIME_SAID.test(message)) {
+    parts.push(`${Math.floor(pending.time / 60)}:${String(pending.time % 60).padStart(2, "0")}`);
+  }
+  return parts.join(" ");
+}
+
+/** A short answer such as "whitening" or "Thursday at 5pm" to the question just asked. */
+function answersPending(message: string, pending: Pending): string | null {
+  if (guarded(message) || unknownWords(message).length > 0) return null;
+  if (pending.kind === "price") {
+    // "Is whitening free?" asks for a deal, not the list price.
+    if (/\b(?:free|discounts?|cheaper|offers?|deals?)\b/i.test(message)) return null;
+    return PRICE_LIST.some((item) => item.keywords.test(message)) ? "price question" : null;
+  }
+  const dayOrTime =
+    DAY_SAID.test(message) || TIME_SAID.test(message) || DAY_WORDS.some(([p]) => p.test(message));
+  return dayOrTime ? "booking" : null;
+}
+
+export function sortByKeywords(message: string, pending: Pending | null = null) {
   const isArabic = /[\u0600-\u06ff]/.test(message);
+  let intent = sortIntent(message, isArabic);
+  if (intent === "other" && pending && !isArabic) {
+    intent = answersPending(message, pending) ?? intent;
+  }
   return {
     language: isArabic ? "arabic" : "english",
-    intent: answer(sortIntent(message, isArabic)),
+    intent: answer(intent),
     // The safety words in lib/clinic.ts catch requests for a person.
     wants_person: answer("not stated"),
   };
@@ -100,6 +166,14 @@ export function writeTemplate(facts: Facts, language: string): string {
   if (facts.intent === "opening hours") {
     return language === "arabic" ? "ساعات العمل: [HOURS]." : "Our opening hours are [HOURS].";
   }
+
+  if (facts.ask === "treatment") {
+    const names = PRICE_LIST.map((item) => item.name).join(", ");
+    return `Which treatment do you mean? We have prices for: ${names}.`;
+  }
+  if (facts.ask === "day") return "Which day would you like?";
+  if (facts.ask === "time") return "What time would you like?";
+  if (facts.ask === "day and time") return "Which day and time would you like?";
 
   if (facts.intent === "price question") {
     const lines = (facts.treatments ?? []).map((name, i) => `${name}: [PRICE_${i + 1}].`);

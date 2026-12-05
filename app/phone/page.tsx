@@ -67,6 +67,8 @@ export default function PhonePage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const nextId = useRef(1);
+  // What the assistant asked for last, so a short answer such as "whitening" is understood.
+  const pending = useRef<unknown>(null);
   const chatBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -93,9 +95,10 @@ export default function PhonePage() {
       const res = await fetch("/api/whatsapp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, pending: pending.current }),
       });
       const data = await res.json();
+      pending.current = data.pending ?? null;
       steps = data.steps ?? [];
       reply = data.reply ?? null;
       handover = data.handover ?? null;
