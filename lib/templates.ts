@@ -136,6 +136,8 @@ export function withPending(message: string, pending: Pending | null): string {
 function answersPending(message: string, pending: Pending): string | null {
   if (guarded(message) || unknownWords(message).length > 0) return null;
   if (pending.kind === "price") {
+    // "Is whitening free?" asks for a deal, not the list price.
+    if (/\b(?:free|discounts?|cheaper|offers?|deals?)\b/i.test(message)) return null;
     return PRICE_LIST.some((item) => item.keywords.test(message)) ? "price question" : null;
   }
   const dayOrTime =
