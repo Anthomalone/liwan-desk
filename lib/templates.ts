@@ -121,7 +121,9 @@ const TIME_SAID = /\d|\bnoon\b/i;
 /** The message plus whatever the customer had already given, for the clinic rules to read. */
 export function withPending(message: string, pending: Pending | null): string {
   if (pending?.kind !== "booking") return message;
-  const parts = [message];
+  // A bare "12" answering "What time?" is read like "at 12" (1 to 8 as the afternoon).
+  const bare = message.match(/^\s*(?:at\s*)?(\d{1,2})\s*[.!?]?\s*$/i);
+  const parts = [bare ? `at ${bare[1]}` : message];
   const hasDay = DAY_SAID.test(message) || DAY_WORDS.some(([p]) => p.test(message));
   if (pending.day && !hasDay) parts.push(pending.day);
   if (pending.time !== undefined && !TIME_SAID.test(message)) {
