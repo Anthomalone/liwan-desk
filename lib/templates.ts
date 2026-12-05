@@ -55,6 +55,18 @@ function unknownWords(message: string): string[] {
     .filter((w) => w && !KNOWN.has(w) && !KNOWN_AR.has(w));
 }
 
+/** A guard that must send the message to a person, even as an answer to a question. */
+function guarded(message: string): boolean {
+  return (
+    COMPLAINT.test(message) ||
+    EMERGENCY.test(message) ||
+    EXISTING.test(message) ||
+    CHARGE_OR_DEAL.test(message) ||
+    OTHER_SCRIPT.test(message) ||
+    (PRICE.test(message) && ALSO_NEEDS_VISIT.test(message))
+  );
+}
+
 function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
@@ -116,7 +128,7 @@ export function withPending(message: string, pending: Pending | null): string {
 
 /** A short answer such as "whitening" or "Thursday at 5pm" to the question just asked. */
 function answersPending(message: string, pending: Pending): string | null {
-  if (unknownWords(message).length > 0 || EXISTING.test(message)) return null;
+  if (guarded(message) || unknownWords(message).length > 0) return null;
   if (pending.kind === "price") {
     return PRICE_LIST.some((item) => item.keywords.test(message)) ? "price question" : null;
   }
