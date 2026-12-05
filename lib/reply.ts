@@ -150,8 +150,9 @@ export function usageOf(error: unknown): Omit<WrittenReply, "text"> | null {
 // ---- Holding reply ----------------------------------------------------------------
 
 const HOLDING: Record<string, string> = {
-  english: "Thanks, I have passed this to our receptionist, who will reply shortly.",
-  arabic: "شكرًا لك، لقد أحلت رسالتك إلى موظفة الاستقبال وستتواصل معك قريبًا.",
+  english:
+    "Thanks. A receptionist would answer this one. In this demo it goes to the list beside the chat, and nobody is notified.",
+  arabic: "شكرًا لك. هذه الرسالة تحتاج إلى موظفة الاستقبال. في هذه النسخة التجريبية تظهر في القائمة بجانب المحادثة ولا يتم إبلاغ أي شخص.",
 };
 
 // For symptoms in the demo: nobody must be left waiting for a reply that never comes.

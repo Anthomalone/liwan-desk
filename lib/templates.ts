@@ -69,6 +69,10 @@ function guarded(message: string): boolean {
 
 function sortIntent(message: string, isArabic: boolean): string {
   if (COMPLAINT.test(message)) return "complaint";
+  // Before the word list, so "I need urgent help" is not treated as merely unfamiliar.
+  if (EMERGENCY.test(message) && (!PRICE.test(message) || NEEDS_HELP.test(message))) {
+    return "emergency";
+  }
   if (unknownWords(message).length > 0 || EXISTING.test(message)) return "other";
   if (CHARGE_OR_DEAL.test(message) || OTHER_SCRIPT.test(message)) return "other";
   // Only opening hours are answered in Arabic, and not when English is mixed in.
